@@ -115,12 +115,13 @@ findings = check(AllergyReport)                       # list[LayoutWarning](実�
 | `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページに収まらない |
 | `overflow` | error | `Shrink` の `min_pt` まで縮めても `max_length` の文字列が収まらない等 |
 | `truncated` | warning | 最悪ケースで `Truncate` の切り詰めが起きる |
-| `unbounded` | warning | `max_length` の無い `str` 列・`list` 列(上限が無く原理的に検証できない) |
+| `unbounded` | warning | `max_length` の無い `str` 列・`list` 列など、表示の長さの上限が分からず検証できない列 |
 | `no_layout` | warning | `Layout` の付いていないフィールド(列にならない) |
 
 error / warning の線引きは `render(strict=True)` が止めるもの・止めないものと同じ。
 終了コードは 0(問題なし)/ 1(error、`--strict` なら warning も)/ 2(対象を import できない等)。
-数値・日付の列は最悪ケースを作らない(桁数の上限を宣言する手段がまだ無い)。
+`date` / `datetime` / `bool` / `Literal` / `Enum` の列は、取りうる値のうち表示が最も広いものを最悪ケースに使う。
+数値の列は最悪ケースを作らず、警告も出さない(桁数の上限を宣言する手段がまだ無い)。
 
 ## API スケッチ
 

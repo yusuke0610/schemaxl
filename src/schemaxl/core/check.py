@@ -18,8 +18,12 @@ from __future__ import annotations
 
 import types
 import typing
+from collections.abc import Iterable
 from dataclasses import replace
-from typing import Any, get_args, get_origin
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
+from typing import Any, Literal, get_args, get_origin
 
 from schemaxl.core.errors import (
     WARNING_LAYOUT_ERROR,
@@ -29,7 +33,7 @@ from schemaxl.core.errors import (
     LayoutError,
     LayoutWarning,
 )
-from schemaxl.core.model import Column, Report, columns_of
+from schemaxl.core.model import Column, Report, cell_value, columns_of
 from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, default_measure
 
 # 静的検証が CI を落とすべき問題とみなす種別。
@@ -48,13 +52,25 @@ def _widest_char(measure: TextMeasurer) -> str:
     return max(_WIDE_CHAR_CANDIDATES, key=lambda ch: measure(ch, DEFAULT_FONT_PT))
 
 
-def _strip_optional(annotation: Any) -> Any:
-    """`str | None` / `Optional[str]` から None を外す。"""
-    if get_origin(annotation) in (typing.Union, types.UnionType):
-        args = [arg for arg in get_args(annotation) if arg is not type(None)]
-        if len(args) == 1:
-            return args[0]
-    return annotation
+def _unwrap(annotation: Any) -> tuple[Any, list[Any]]:
+    """`Optional` と `Annotated` を外し、(中身の型, 途中の Annotated のメタデータ)を返す。
+
+    `Optional[Annotated[str, Field(max_length=5)]]` のように、制約が Optional の内側に
+    書かれていても見落とさない。
+    """
+    metadata: list[Any] = []
+    while True:
+        origin = get_origin(annotation)
+        if origin is typing.Annotated:
+            annotation, *extra = get_args(annotation)
+            metadata.extend(extra)
+            continue
+        if origin in (typing.Union, types.UnionType):
+            args = [arg for arg in get_args(annotation) if arg is not type(None)]
+            if len(args) == 1:
+                annotation = args[0]
+                continue
+        return annotation, metadata
 
 
 def _field_info(model: type[Any], name: str) -> Any:
@@ -62,42 +78,96 @@ def _field_info(model: type[Any], name: str) -> Any:
     return fields.get(name)
 
 
-def _max_length(field_info: Any) -> int | None:
-    for constraint in getattr(field_info, "metadata", ()):
+def _max_length(metadata: Iterable[Any]) -> int | None:
+    """メタデータ中の `max_length` のうち最も厳しいもの。無ければ None。"""
+    bounds: list[int] = []
+    for constraint in metadata:
         bound = getattr(constraint, "max_length", None)
         if isinstance(bound, int):
-            return bound
-    return None
+            bounds.append(bound)
+        # Annotated の内側では FieldInfo のまま残り、制約はその metadata に入っている。
+        nested = _max_length(getattr(constraint, "metadata", ()))
+        if nested is not None:
+            bounds.append(nested)
+    return min(bounds, default=None)
 
 
-def _worst_case_value(
-    column: Column, model: type[Any], wide_char: str
-) -> tuple[str | None, LayoutWarning | None]:
-    """列の最悪ケースの値と、検証できない場合の警告を返す。
+# 書式ごとに桁数が最大になる日時("yyyy/m/d" は月・日が 2 桁のとき最も長い)。
+_WIDEST_DATETIME = datetime(2000, 12, 31, 23, 59, 59)  # noqa: DTZ001
 
-    - `str`(Optional 含む)で `max_length` あり → 最も幅の広い文字 × max_length
-    - `str` で `max_length` なし / `list` → 上限が無く検証できない(unbounded 警告)
-    - それ以外(数値・日付等)→ 対象外(値なしで solver に通す)
-    """
-    field_info = _field_info(model, column.field_name)
-    annotation = _strip_optional(getattr(field_info, "annotation", None))
+
+def _worst_case_candidates(annotation: Any, metadata: list[Any], wide_char: str) -> list[Any]:
+    """最悪ケースになりうる値の候補。上限が分からない型は空。"""
     if annotation is str:
-        bound = _max_length(field_info)
-        if bound is not None:
-            return wide_char * bound, None
-        reason = (
+        bound = _max_length(metadata)
+        return [] if bound is None else [wide_char * bound]
+    if get_origin(annotation) is Literal:
+        return list(get_args(annotation))
+    if isinstance(annotation, type):
+        if issubclass(annotation, Enum):
+            return list(annotation)
+        if issubclass(annotation, bool):
+            return [True, False]
+        if annotation is datetime:
+            return [_WIDEST_DATETIME]
+        if annotation is date:
+            return [_WIDEST_DATETIME.date()]
+    return []
+
+
+def _unbounded_reason(annotation: Any) -> str | None:
+    """最悪ケースを作れない理由。数値は対象外と明記しているので警告しない(None)。"""
+    if annotation is str:
+        return (
             "max_length が無い str 列は上限が無く、収まるかを静的に検証できない"
             "(Field(max_length=...) を付けると検証できる)"
         )
-    elif get_origin(annotation) in (list, tuple):
-        reason = "list 列は結合後の長さに上限が無く、収まるかを静的に検証できない"
-    else:
+    if annotation in (list, tuple) or get_origin(annotation) in (list, tuple):
+        return "list 列は結合後の長さに上限が無く、収まるかを静的に検証できない"
+    if isinstance(annotation, type) and issubclass(annotation, (int, float, Decimal)):
+        return None
+    name = getattr(annotation, "__name__", None) or repr(annotation)
+    return f"{name} 型の列は表示の長さの上限が分からず、収まるかを静的に検証できない"
+
+
+def _worst_case_value(
+    column: Column, model: type[Any], wide_char: str, measure: TextMeasurer
+) -> tuple[Any, LayoutWarning | None]:
+    """列の最悪ケースの値と、検証できない場合の警告を返す。
+
+    - `str` で `max_length` あり → 最も幅の広い文字 × max_length
+    - `date` / `datetime` / `bool` / `Literal` / `Enum` → 取りうる値のうち表示が最も広いもの
+    - 数値 → 対象外(値なしで solver に通す)
+    - それ以外(`max_length` の無い `str`、`list` 等)→ 検証できない(unbounded 警告)
+
+    いずれも Optional を含む。
+    """
+    field_info = _field_info(model, column.field_name)
+    annotation, metadata = _unwrap(getattr(field_info, "annotation", None))
+    metadata.extend(getattr(field_info, "metadata", ()))
+
+    candidates = _worst_case_candidates(annotation, metadata, wide_char)
+    if candidates:
+        try:
+            return max(
+                candidates,
+                key=lambda value: measure(
+                    cell_value(column, {column.field_name: value}).display, DEFAULT_FONT_PT
+                ),
+            ), None
+        except ValueError as error:
+            # 日付列に数値書式を付けた等。どんなデータでも render が失敗する宣言。
+            return None, _column_finding(column, WARNING_LAYOUT_ERROR, str(error))
+
+    reason = _unbounded_reason(annotation)
+    if reason is None:
         return None, None
-    return None, LayoutWarning(
-        message=f"{column.field_name}: {reason}",
-        kind=WARNING_UNBOUNDED,
-        field_name=column.field_name,
-        col=column.index + 1,
+    return None, _column_finding(column, WARNING_UNBOUNDED, f"{column.field_name}: {reason}")
+
+
+def _column_finding(column: Column, kind: str, message: str) -> LayoutWarning:
+    return LayoutWarning(
+        message=message, kind=kind, field_name=column.field_name, col=column.index + 1
     )
 
 
@@ -119,7 +189,8 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     """`report` の宣言だけから、紙に収まらない構成を検出する。
 
     `measure` は `render` と同じ文字幅計測器(未指定なら `default_measure`)。
-    最悪ケースは「max_length いっぱいまで、その計測器で最も幅の広い文字で埋めた行」。
+    最悪ケースは「max_length いっぱいまで、その計測器で最も幅の広い文字で埋めた行」
+    (日付や Literal は取りうる値のうち表示が最も広いもの)。
     検出結果は行モデルの宣言順(Layout なし → 列ごとの上限なし → solver の判定)に並ぶ。
     """
     # solver は model に依存するので、循環 import 回避で遅延 import する。
@@ -134,9 +205,9 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     wide_char = _widest_char(measure)
     worst_row: dict[str, Any] = {}
     for column in columns:
-        value, unbounded = _worst_case_value(column, model, wide_char)
-        if unbounded is not None:
-            findings.append(unbounded)
+        value, finding = _worst_case_value(column, model, wide_char, measure)
+        if finding is not None:
+            findings.append(finding)
         worst_row[column.field_name] = value
 
     try:

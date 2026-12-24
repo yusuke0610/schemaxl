@@ -43,6 +43,13 @@ REPORTS = textwrap.dedent(
         page = A4(margin=mm(15))
         body = Table()
 
+    class NoBody(Report[OkRow]):
+        page = A4(margin=mm(15))
+
+    class NoRowModel(Report):
+        page = A4(margin=mm(15))
+        body = Table()
+
     NOT_A_REPORT = 1
     """
 )
@@ -90,10 +97,28 @@ def test_json_output(module, capsys) -> None:
 
 @pytest.mark.parametrize(
     "target",
-    ["no_colon_here", "missing_module_xyz:Report", "{module}:Nope", "{module}:NOT_A_REPORT"],
+    [
+        "no_colon_here",
+        "missing_module_xyz:Report",
+        "{module}:Nope",
+        "{module}:NOT_A_REPORT",
+        "{module}:NoBody",
+        "{module}:NoRowModel",
+    ],
 )
 def test_bad_targets_exit_two(module, capsys, target: str) -> None:
     assert main(["check", target.format(module=module)]) == 2
+    assert "schemaxl check:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("source", ["def x(:", "raise RuntimeError('boom')"])
+def test_a_module_that_fails_to_import_exits_two(tmp_path, monkeypatch, capsys, source) -> None:
+    # 終了コード 1(error あり)と区別できること。
+    name = f"broken_{uuid.uuid4().hex}"
+    (tmp_path / f"{name}.py").write_text(source, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert main(["check", f"{name}:R"]) == 2
     assert "schemaxl check:" in capsys.readouterr().err
 
 

@@ -7,7 +7,7 @@
 
 - 0: 問題なし(warning のみで --strict なしを含む)
 - 1: error がある、または --strict で warning がある
-- 2: 使い方の誤り(対象を import できない、Report ではない等)
+- 2: 使い方の誤り(対象を import できない、Report ではない、宣言が不完全等)
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from dataclasses import asdict
 from typing import Any
 
 from schemaxl.core.check import check, is_error
-from schemaxl.core.errors import LayoutWarning
+from schemaxl.core.errors import LayoutError, LayoutWarning
 from schemaxl.core.model import Report
 
 EXIT_OK = 0
@@ -43,6 +43,9 @@ def _load_report(target: str) -> type[Report[Any]]:
         obj = getattr(obj, attr)
     if not (isinstance(obj, type) and issubclass(obj, Report)):
         raise TypeError(f"{target} は Report のサブクラスではない: {obj!r}")
+    missing = [name for name in ("page", "body") if not hasattr(obj, name)]
+    if missing:
+        raise TypeError(f"{target} に {' / '.join(missing)} が宣言されていない")
     return obj
 
 
@@ -77,11 +80,18 @@ def _render_json(target: str, findings: list[LayoutWarning]) -> str:
 def _run_check(args: argparse.Namespace) -> int:
     try:
         report = _load_report(args.target)
-    except (ImportError, AttributeError, ValueError, TypeError) as error:
-        print(f"schemaxl check: {error}", file=sys.stderr)
+    except Exception as error:  # noqa: BLE001
+        # 対象モジュールの import は任意のコードを実行するので、どんな例外も起こりうる
+        # (SyntaxError 等)。素通しすると終了コード 1 になり「error あり」と区別できない。
+        print(f"schemaxl check: {type(error).__name__}: {error}", file=sys.stderr)
         return EXIT_USAGE
 
-    findings = check(report)
+    try:
+        findings = check(report)
+    except (LayoutError, TypeError, ValueError) as error:
+        # 行モデルを推論できない・戦略の指定が不正など、宣言そのものの誤り。
+        print(f"schemaxl check: {type(error).__name__}: {error}", file=sys.stderr)
+        return EXIT_USAGE
     render = _render_json if args.format == "json" else _render_text
     print(render(args.target, findings))
 

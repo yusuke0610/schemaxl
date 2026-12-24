@@ -4,12 +4,17 @@ check はデータを使わず、宣言から合成した最悪ケースの行�
 openpyxl / ファイル I/O なしで検証できる。
 """
 
-from typing import Annotated
+from datetime import date, datetime
+from enum import Enum
+from typing import Annotated, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+import pytest
+from pydantic import BaseModel, Field, create_model
 
 from schemaxl import A4, Auto, Fill, Layout, Report, Shrink, Table, Truncate, Wrap, check, mm
 from schemaxl.core.check import is_error
+from schemaxl.core.errors import LayoutError
 
 PAGE = A4(orientation="portrait", margin=mm(15))
 
@@ -206,3 +211,69 @@ def test_the_injected_measure_decides_the_worst_case() -> None:
 
     assert check(Fits) == []
     assert [f.kind for f in check(Fits, measure=wide)] == ["overflow"]
+
+
+# --- 文字列以外の最悪ケース ------------------------------------------------
+
+
+def _report(annotation) -> type[Report]:
+    """1 列だけの帳票を作る。"""
+    model = create_model("Row", value=(annotation, ...))
+
+    class One(Report[model]):  # type: ignore[valid-type]
+        page = PAGE
+        body = Table()
+
+    return One
+
+
+def test_date_columns_take_up_their_displayed_width() -> None:
+    # 日付列の幅を数えないと、check は通るのに render が LayoutError になる。
+    class Row(BaseModel):
+        day: Annotated[date, Layout(header="日", width=Auto())]
+        name: Annotated[str, Field(max_length=44), Layout(header="名", width=Auto())]
+
+    class DateAndText(Report[Row]):
+        page = PAGE
+        body = Table()
+
+    with pytest.raises(LayoutError):
+        DateAndText.plan([{"day": date(2026, 1, 1), "name": "あ" * 44}])
+    assert kinds(DateAndText) == ["layout_error"]
+
+
+@pytest.mark.parametrize("kind", [date, datetime, date | None])
+def test_a_date_that_cannot_fit_is_an_error(kind) -> None:
+    layout = Layout(header="日", width=Auto(max=mm(10)), overflow=Wrap())
+    assert kinds(_report(Annotated[kind, layout])) == ["overflow"]
+
+
+def test_number_format_on_a_date_column_is_a_layout_error_not_a_crash() -> None:
+    [finding] = check(_report(Annotated[date, Layout(header="日", number_format="#,##0")]))
+    assert (finding.kind, finding.col) == ("layout_error", 1)
+    assert "数値書式" in finding.message
+
+
+class Size(Enum):
+    S = "S"
+    LONG = "とても長い選択肢の名前"
+
+
+@pytest.mark.parametrize("kind", [Literal["S", "とても長い選択肢の名前"], Size])
+def test_the_widest_choice_is_the_worst_case(kind) -> None:
+    layout = Layout(header="選", width=Auto(max=mm(10)), overflow=Shrink(min_pt=8))
+    assert kinds(_report(Annotated[kind, layout])) == ["overflow"]
+
+
+def test_max_length_inside_optional_is_found() -> None:
+    layout = Layout(header="名", width=Auto(max=mm(20)), overflow=Shrink(min_pt=8))
+    long = Annotated[Annotated[str, Field(max_length=30)] | None, layout]
+    short = Annotated[Annotated[str, Field(max_length=5)] | None, layout]
+    assert kinds(_report(long)) == ["overflow"]
+    assert kinds(_report(short)) == []
+
+
+@pytest.mark.parametrize("kind", [UUID, str | int, list])
+def test_types_without_a_known_bound_are_reported(kind) -> None:
+    # 検証していない列を「問題なし」に見せない。
+    assert kinds(_report(Annotated[kind, Layout(header="値")])) == ["unbounded"]
