@@ -300,10 +300,9 @@ def _resolve_text(
 
     `wrappable=False`(数値・日付)は `Wrap` 列でも折り返さない。Excel は数値を
     折り返さず、収まらなければ「###」と表示するため。収まらない場合は警告を積む。
+    overflow 未宣言の列(狭い Fill 列など)でも、値がまるごと読めなくなるので同じく警告する。
     """
-    if column.overflow is None:
-        return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False)
-    if not wrappable and isinstance(column.overflow, Wrap):
+    if not wrappable and (column.overflow is None or isinstance(column.overflow, Wrap)):
         overage_pt = measure(text, DEFAULT_FONT_PT) - width_pt
         unwrappable_warnings: tuple[LayoutWarning, ...] = ()
         if overage_pt > 0:
@@ -320,6 +319,8 @@ def _resolve_text(
         return _ResolvedCell(
             text=text, font_pt=DEFAULT_FONT_PT, wrap=False, warnings=unwrappable_warnings
         )
+    if column.overflow is None:
+        return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False)
     result = fit(text, width_pt, column.overflow, base_font_pt=DEFAULT_FONT_PT, measure=measure)
 
     # fit は「収まらなかった」ことをメッセージで返すだけで座標を知らない。

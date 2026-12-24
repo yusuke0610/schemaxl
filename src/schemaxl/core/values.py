@@ -20,6 +20,7 @@ plan は `dataclasses.asdict` + `json.dumps` が通る純データに保つの�
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -57,6 +58,16 @@ DEFAULT_DATETIME_FORMAT = "yyyy-mm-dd hh:mm:ss"
 # 書式未指定の float の表示桁。Excel の「標準」表示は有効桁が約 11 桁。
 # これより長く見積もる分には列が広くなるだけで見切れない(安全側)。
 _GENERAL_FLOAT_DIGITS = 11
+
+# Excel の数値は倍精度で、有効桁は 15 桁。整数部がこれを超えると下の桁が失われる
+# (17 桁の ID が別の番号になる)。
+_EXCEL_MAX_DIGITS = 15
+
+# 「標準」表示は整数部が 11 桁を超えると指数表記(4.90123E+12)に切り替わる。
+_GENERAL_MAX_INTEGER_DIGITS = 11
+
+# Excel の日付の起点。これより前の日付はシリアル値で表せない。
+_EXCEL_MIN_YEAR = 1900
 
 
 @dataclass(frozen=True)
@@ -107,6 +118,60 @@ def _general_number(value: float | Decimal) -> str:
     return str(value)
 
 
+def _integer_digits(value: int | Decimal) -> int:
+    """整数部の桁数。"""
+    return len(str(abs(int(value))))
+
+
+def _loses_integer_digits(value: int | Decimal) -> bool:
+    """Excel の数値にすると整数部の桁が失われるか。末尾の 0 は有効桁に数えない。"""
+    return len(str(abs(int(value))).rstrip("0")) > _EXCEL_MAX_DIGITS
+
+
+def _plain_format(value: int | Decimal) -> str:
+    """指数表記にさせない書式("0" / "0.00")。小数は有効 15 桁に収まる分だけ表示する。"""
+    exponent = value.as_tuple().exponent if isinstance(value, Decimal) else 0
+    decimals = -exponent if isinstance(exponent, int) else 0
+    decimals = max(0, min(decimals, _EXCEL_MAX_DIGITS - _integer_digits(value)))
+    return "0." + "0" * decimals if decimals else "0"
+
+
+def _number_cell(raw: float | Decimal, number_format: str | None, field_name: str) -> CellValue:
+    """数値を `CellValue` へ変換する。Excel が数値として保てない値は黙って壊さない。"""
+    if number_format is not None:
+        _check_kind(field_name, number_format, date_like=False)
+    # int は常に有限(巨大な int を float に通すと OverflowError になるので調べない)。
+    if isinstance(raw, (float, Decimal)) and not math.isfinite(raw):
+        raise ValueError(
+            f"{field_name}: NaN・無限大は Excel の数値として書けない: {raw!r}"
+            "(欠損値なら None を渡す)"
+        )
+    if not isinstance(raw, float):
+        if _loses_integer_digits(raw):
+            text = (
+                _format_number(raw, number_format)
+                if number_format is not None
+                else format(Decimal(raw), "f")
+            )
+            return CellValue(text, "text", None, text)
+        if number_format is None and _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS:
+            number_format = _plain_format(raw)
+    display = _format_number(raw, number_format) if number_format else _general_number(raw)
+    if isinstance(raw, Decimal):
+        return CellValue(str(raw), "decimal", number_format, display)
+    return CellValue(raw, "number", number_format, display)
+
+
+def _date_cell(raw: date, kind: Literal["date", "datetime"], fmt: str) -> CellValue:
+    """日付・日時を `CellValue` へ変換する。Excel が表せない年は表示文字列のまま書く。"""
+    # Excel の日時はタイムゾーンを持たないので naive のまま(date の時刻は 0:00)。
+    as_datetime = raw if isinstance(raw, datetime) else datetime.combine(raw, time())
+    display = _DATE_FORMATS[fmt](as_datetime)
+    if raw.year < _EXCEL_MIN_YEAR:
+        return CellValue(display, "text", None, display)
+    return CellValue(raw.isoformat(), kind, fmt, display)
+
+
 def _check_kind(field_name: str, number_format: str, *, date_like: bool) -> None:
     """値の種別と書式の種別(数値 / 日付)が噛み合わない宣言を ValueError にする。"""
     if date_like and number_format not in _DATE_FORMATS:
@@ -122,9 +187,11 @@ def to_cell_value(
 
     - None → 空セル
     - bool → Excel の論理値(表示 TRUE / FALSE)。int より先に判定する(bool は int の派生)
-    - int / float → 数値、Decimal → 文字列に符号化した数値
+    - int / float → 数値、Decimal → 文字列に符号化した数値。NaN・無限大は ValueError。
+      整数部が 15 桁を超える int / Decimal は Excel の数値では下の桁が失われるので文字列
     - datetime / date → ISO 8601 に符号化した日時・日付。書式未指定なら既定の書式を付ける。
-      タイムゾーン付きの datetime は Excel が表せないので ValueError
+      タイムゾーン付きの datetime は Excel が表せないので ValueError。1900 年より前は
+      シリアル値で表せないので、書式適用後の文字列
     - list / tuple → `join` で結合した文字列
     - それ以外 → `str()` した文字列
     """
@@ -133,14 +200,7 @@ def to_cell_value(
     if isinstance(raw, bool):
         return CellValue(raw, "bool", None, "TRUE" if raw else "FALSE")
     if isinstance(raw, (int, float, Decimal)):
-        if number_format is not None:
-            _check_kind(field_name, number_format, date_like=False)
-            display = _format_number(raw, number_format)
-        else:
-            display = _general_number(raw)
-        if isinstance(raw, Decimal):
-            return CellValue(str(raw), "decimal", number_format, display)
-        return CellValue(raw, "number", number_format, display)
+        return _number_cell(raw, number_format, field_name)
     if isinstance(raw, datetime):
         if raw.tzinfo is not None:
             raise ValueError(
@@ -149,13 +209,11 @@ def to_cell_value(
             )
         fmt = number_format if number_format is not None else DEFAULT_DATETIME_FORMAT
         _check_kind(field_name, fmt, date_like=True)
-        return CellValue(raw.isoformat(), "datetime", fmt, _DATE_FORMATS[fmt](raw))
+        return _date_cell(raw, "datetime", fmt)
     if isinstance(raw, date):
         fmt = number_format if number_format is not None else DEFAULT_DATE_FORMAT
         _check_kind(field_name, fmt, date_like=True)
-        # Excel の日時はタイムゾーンを持たないので naive のまま(時刻は 0:00)。
-        as_datetime = datetime.combine(raw, time())
-        return CellValue(raw.isoformat(), "date", fmt, _DATE_FORMATS[fmt](as_datetime))
+        return _date_cell(raw, "date", fmt)
     if isinstance(raw, (list, tuple)):
         text = join.join(str(item) for item in raw)
         return CellValue(text, "text", None, text)

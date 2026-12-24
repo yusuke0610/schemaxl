@@ -137,7 +137,10 @@ class AllergyReport(Report[AllergyRow]):
   受け付ける: `0` / `0.00` / `#,##0` / `#,##0.00` / `0%` / `0.0%` と、`yyyy-mm-dd` / `yyyy/mm/dd` / `yyyy/m/d` /
   `hh:mm` / `hh:mm:ss` とその日時の組み合わせ。それ以外は宣言時に `ValueError`。日付の既定は `yyyy-mm-dd`。
 - 数値・日付は Excel では折り返せない(収まらないと `###` になる)ため、`Wrap` 列でも折り返さず、
-  収まらなければレイアウト警告になる。
+  収まらなければレイアウト警告になる(`overflow` を宣言していない列でも同じ)。
+- **Excel が値を保てないものは、黙って壊さない。** 整数部が 15 桁を超える `int` / `Decimal`(17 桁の ID 等)と
+  1900 年より前の日付は、表示文字列のまま文字列として書く。`NaN` / 無限大は `ValueError`(欠損値は `None` で渡す)。
+  書式未指定で整数部が 12 桁以上の `int` / `Decimal` は、指数表記にならないよう `0` 系の書式を付ける。
 - `break_inside="avoid_row"` … 1 行の途中でページを割らない。
 - `repeat_header=True` … ヘッダ行を各ページの先頭で繰り返す。
 - **行モデルは `Report[AllergyRow]` のジェネリクスから推論される**ため、`Table(bind=...)` は省略できる(同じ情報を 2 回書かない)。明示したい場合は `Table(bind=AllergyRow)` も可。
