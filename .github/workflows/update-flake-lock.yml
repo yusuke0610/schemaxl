@@ -15,16 +15,16 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: cachix/install-nix-action@v27
+      - uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
       # GITHUB_TOKEN で作った PR では CI が起動しない(GitHub の仕様)。CI を回したい場合は
       # contents / pull-requests 書き込み権限のあるトークンを FLAKE_UPDATE_TOKEN に登録する。
-      - uses: DeterminateSystems/update-flake-lock@v24
+      - uses: DeterminateSystems/update-flake-lock@v29
         with:
           token: ${{ secrets.FLAKE_UPDATE_TOKEN || github.token }}
           pr-title: "chore(nix): update flake.lock"
