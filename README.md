@@ -67,6 +67,30 @@ AllergyReport.render(rows, "report.xlsx", strict=False)  # 警告を通知して
   見切れた帳票が黙って出来上がるのを防ぐ。
 - `strict=False` … `SchemaxlWarning` として通知したうえで書き出す。
 
+### 配置計画の取得と拡張点
+
+`render` は「`plan` で配置計画を作り、backend へ渡す」だけの薄い配線になっている。
+中間表現の `PlacementPlan` は `plan` で直接取り出せる(書き出しはしない、警告も送出しない)。
+
+```python
+plan = AllergyReport.plan(rows)                       # PlacementPlan(純データ)
+plan.warnings                                         # 見切れ等の警告を検査できる
+
+AllergyReport.render(
+    rows,
+    Path("out/report.xlsx"),                          # str / os.PathLike
+    measure=my_measure,                               # 文字幅計測器 (text, font_pt) -> pt
+    backend=MyBackend(),                              # Backend プロトコル(write(plan, path))
+    sheet_name="3年生",                                # plan に載り、backend が写す
+)
+```
+
+- `measure` … 列幅・折り返し・縮小の判定に使う文字幅計測器。未指定なら東アジア文字幅による近似。
+- `backend` … `write(plan, path) -> None` を持つ任意のオブジェクト(`schemaxl.Backend`)。
+  未指定なら openpyxl で xlsx を書く(`schemaxl.backends.openpyxl_backend.OpenpyxlBackend`)。
+- `sheet_name` … solver が plan に載せ、backend は写すだけ。Excel の制約
+  (31 文字以内、`[]:*?/\` を含まない)に反すると openpyxl バックエンドが `ValueError`。
+
 ## API スケッチ
 
 > 以下は [`examples/allergy_report.py`](examples/allergy_report.py) としてそのまま動作します(`python examples/allergy_report.py` で `report.xlsx` を書き出す)。
@@ -106,6 +130,18 @@ class AllergyReport(Report[AllergyRow]):
   1 行固定だと無警告で見切れるため。`Wrap` ならヘッダも折り返してヘッダ行の高さが伸び、
   `repeat_header` はその実高を毎ページ差し引く。
 - `overflow` … 収まらないときの戦略。`Wrap()`(折り返し)/ `Shrink(min_pt=...)`(フォント縮小、下限 pt 指定)。引数なしの戦略は `Wrap` / `Wrap()` どちらでも可(内部でインスタンスに正規化)。
+- **セル値はモデルの型のまま書き出す。** `int` / `float` / `Decimal` は数値、`date` / `datetime` は日付、
+  `bool` は論理値として Excel に入る(SUM・並べ替え・フィルタが効く)。`list` は `join`(既定 `"、"`)で結合した文字列。
+- `number_format` … Excel の表示書式。`Layout(header="金額", number_format="#,##0")` のように指定する。
+  **列幅はこの書式で表示した文字列で測る**(`1234567` は `"1,234,567"` の幅)。表示を再現できる書式だけを
+  受け付ける: `0` / `0.00` / `#,##0` / `#,##0.00` / `0%` / `0.0%` と、`yyyy-mm-dd` / `yyyy/mm/dd` / `yyyy/m/d` /
+  `hh:mm` / `hh:mm:ss` とその日時の組み合わせ。それ以外は宣言時に `ValueError`。日付の既定は `yyyy-mm-dd`。
+- 数値・日付は Excel では折り返せない(収まらないと `###` になる)ため、`Wrap` 列でも折り返さず、
+  収まらなければレイアウト警告になる(`overflow` を宣言していない列でも同じ)。
+- **Excel が値を保てないものは、黙って壊さない。** 整数部が 15 桁を超える `int` / `Decimal`(17 桁の ID 等)と
+  1900 年より前の日付、Excel の数値の範囲(およそ 1E-308〜1E+308)を外れる数は、表示文字列のまま文字列として書く。
+  整数部が 15 桁以内なら、小数部が長くても数値のまま書く(合計 15 桁を超えた小数は Excel が丸める)。`NaN` / 無限大は `ValueError`(欠損値は `None` で渡す)。
+  書式未指定で整数部が 12 桁以上の `int` / `Decimal` は、指数表記にならないよう `0` 系の書式を付ける。
 - `break_inside="avoid_row"` … 1 行の途中でページを割らない。
 - `repeat_header=True` … ヘッダ行を各ページの先頭で繰り返す。
 - 長さは `mm(...)` / `pt(...)` で指定する(内部基準単位は pt)。
@@ -128,7 +164,9 @@ Pydantic モデル(単一の真実)
 | 単位 | `core/units.py` | `mm`, `pt` などの単位型 |
 | overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
 | 制約解決 | `core/solver.py` | 列幅・行高・改ページの解決(**純粋関数**) |
+| セル値 | `core/values.py` | 値の型の保持と、書式適用後の表示文字列(幅計測の入力) |
 | 配置計画 | `core/plan.py` | 配置計画の中間表現 `PlacementPlan` |
+| バックエンド | `backends/base.py` | `Backend` プロトコル(出力ライブラリ非依存) |
 | バックエンド | `backends/openpyxl_backend.py` | `PlacementPlan` → xlsx 書き出し |
 
 この分離により、ソルバ層はファイル I/O なしで単体テストでき(`tests/test_solver.py`)、バックエンドは差し替え可能になります。

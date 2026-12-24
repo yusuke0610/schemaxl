@@ -17,12 +17,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from schemaxl.core.errors import LayoutError, LayoutWarning
-from schemaxl.core.model import A4, Column, Table, cell_text, columns_of
+from schemaxl.core.model import A4, Column, Table, cell_value, columns_of
 from schemaxl.core.model import Auto as AutoWidth
 from schemaxl.core.model import Fill as FillWidth
 from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, Wrap, default_measure, fit
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
 from schemaxl.core.units import mm, pt_to_excel_column_width, pt_to_excel_row_height
+from schemaxl.core.values import CellValue
 
 # A4 の物理寸法(mm)と呼称。
 A4_WIDTH_MM = 210.0
@@ -35,6 +36,9 @@ LINE_HEIGHT_FACTOR = 1.2
 # 列の既定の最小幅。基準フォントの全角 1 文字ぶん。これを下回ると折り返しが
 # 1 文字ずつに退化し、帳票として読めなくなる。
 MIN_COLUMN_WIDTH_PT = DEFAULT_FONT_PT
+
+# mm → pt の換算で生じる丸め誤差の許容量。ちょうど収まる構成を「超過」と判定しない。
+_TOLERANCE_PT = 1e-6
 
 
 def _paper_size_pt(page: A4) -> tuple[float, float]:
@@ -114,8 +118,11 @@ def _fill_min_pt(width: FillWidth) -> float:
 
 
 def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) -> float:
-    """列の内容(ヘッダ + 全行)を 1 行で描いたときの最大幅 pt。"""
-    texts = [column.header, *(cell_text(column, row) for row in rows)]
+    """列の内容(ヘッダ + 全行)を 1 行で描いたときの最大幅 pt。
+
+    値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
+    """
+    texts = [column.header, *(cell_value(column, row).display for row in rows)]
     return max((measure(text, DEFAULT_FONT_PT) for text in texts), default=0.0)
 
 
@@ -161,7 +168,7 @@ def resolve_column_widths(
         widths[column.index] = width
         fixed_total += width
 
-    if fixed_total > printable_width:
+    if fixed_total > printable_width + _TOLERANCE_PT:
         overage = fixed_total - printable_width
         raise LayoutError(
             f"列幅合計 {fixed_total:.1f}pt が印字可能幅 {printable_width:.1f}pt "
@@ -173,14 +180,14 @@ def resolve_column_widths(
         minimums = [_fill_min_pt(spec) for _, spec in fill_columns]
         remaining = printable_width - fixed_total
         required = sum(minimums)
-        if remaining < required:
+        if remaining < required - _TOLERANCE_PT:
             shortfall = required - remaining
             raise LayoutError(
                 f"Fill 列 {len(fill_columns)} 個の最小幅合計 {required:.1f}pt に対し、"
                 f"残り幅は {remaining:.1f}pt しかない({shortfall:.1f}pt 不足)",
                 overage_pt=shortfall,
             )
-        surplus = (remaining - required) / len(fill_columns)
+        surplus = max(0.0, remaining - required) / len(fill_columns)
         for (column, _), minimum in zip(fill_columns, minimums):
             widths[column.index] = minimum + surplus
 
@@ -199,21 +206,6 @@ def _header_height_pt(headers: Sequence[_ResolvedCell] = ()) -> float:
     )
 
 
-def _cell_height_pt(column: Column, row: Any, width_pt: float, measure: TextMeasurer) -> float:
-    """1 セルの高さ pt。overflow 戦略で行数・フォントが決まる。"""
-    if column.overflow is None:
-        # 戦略未指定は 1 行のまま(Auto 列は内容幅を確保済みなので溢れない)。
-        return DEFAULT_FONT_PT * LINE_HEIGHT_FACTOR
-    result = fit(
-        cell_text(column, row),
-        width_pt,
-        column.overflow,
-        base_font_pt=DEFAULT_FONT_PT,
-        measure=measure,
-    )
-    return result.line_count * result.font_pt * LINE_HEIGHT_FACTOR
-
-
 def resolve_row_heights(
     table: Table,
     rows: list[Any],
@@ -229,7 +221,12 @@ def resolve_row_heights(
     heights: dict[int, float] = {}
     for row_index, row in enumerate(rows):
         heights[row_index] = max(
-            (_cell_height_pt(col, row, column_widths[col.index], measure) for col in columns),
+            (
+                _resolved_cell(
+                    col, cell_value(col, row), 0, column_widths[col.index], measure
+                ).height_pt()
+                for col in columns
+            ),
             default=DEFAULT_FONT_PT * LINE_HEIGHT_FACTOR,
         )
     return heights
@@ -249,7 +246,7 @@ def resolve_page_breaks(
     繰り返さない場合もヘッダは 1 ページ目(シート 1 行目)に載るので、1 ページ目だけ計上する。
     `header_height_pt` を省略すると 1 行ぶんとみなす(ヘッダが折り返す場合は
     `solve` が実際の高さを渡す。渡さないと繰り返しヘッダのぶんを過小に見積もる)。
-    1 行だけでページに収まらない場合は LayoutError(仕様決定3)。
+    1 行だけでページに収まらない場合は LayoutError(仕様決定3)。ヘッダだけで収まらない場合も同じ。
 
     `break_inside` は現在 "avoid_row" しか取れない。`Table` は生成時に他の値を拒否するが、
     可変なので生成後に書き換えられうる。黙って avoid_row として扱わないよう、ここでも拒否する。
@@ -258,6 +255,13 @@ def resolve_page_breaks(
         raise ValueError(f"未対応の break_inside: {table.break_inside!r}(現在は 'avoid_row' のみ)")
     _, printable_height = _printable_size_pt(page)
     header_pt = _header_height_pt() if header_height_pt is None else header_height_pt
+    if header_pt > printable_height:
+        overage = header_pt - printable_height
+        raise LayoutError(
+            f"ヘッダの高さ {header_pt:.1f}pt がページ印字可能高 {printable_height:.1f}pt "
+            f"を {overage:.1f}pt 超過",
+            overage_pt=overage,
+        )
     available = printable_height - (header_pt if table.repeat_header else 0.0)
 
     breaks: list[int] = []
@@ -296,13 +300,40 @@ class _ResolvedCell:
 
 
 def _resolve_text(
-    column: Column, text: str, sheet_row: int, width_pt: float, measure: TextMeasurer
+    column: Column,
+    text: str,
+    sheet_row: int,
+    width_pt: float,
+    measure: TextMeasurer,
+    *,
+    wrappable: bool = True,
 ) -> _ResolvedCell:
     """文字列を列幅に収めた結果(表示文字列・フォント・折り返し・行数・警告)を返す。
 
     ヘッダ行もデータ行も同じ経路を通す。ヘッダだけ戦略を適用しないと、列幅が
     頭打ちになったときにヘッダが無警告で見切れる。
+
+    `wrappable=False`(数値・日付)は `Wrap` 列でも折り返さない。Excel は数値を
+    折り返さず、収まらなければ「###」と表示するため。収まらない場合は警告を積む。
+    overflow 未宣言の列(狭い Fill 列など)でも、値がまるごと読めなくなるので同じく警告する。
     """
+    if not wrappable and (column.overflow is None or isinstance(column.overflow, Wrap)):
+        overage_pt = measure(text, DEFAULT_FONT_PT) - width_pt
+        unwrappable_warnings: tuple[LayoutWarning, ...] = ()
+        if overage_pt > 0:
+            unwrappable_warnings = (
+                LayoutWarning(
+                    message=(f"数値・日付は折り返せず、幅 {width_pt:.1f}pt に収まらない: {text!r}"),
+                    kind="overflow",
+                    field_name=column.field_name,
+                    row=sheet_row,
+                    col=column.index + 1,
+                    overage_pt=overage_pt,
+                ),
+            )
+        return _ResolvedCell(
+            text=text, font_pt=DEFAULT_FONT_PT, wrap=False, warnings=unwrappable_warnings
+        )
     if column.overflow is None:
         return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False)
     result = fit(text, width_pt, column.overflow, base_font_pt=DEFAULT_FONT_PT, measure=measure)
@@ -333,10 +364,12 @@ def _resolve_text(
 
 
 def _resolved_cell(
-    column: Column, row: Any, sheet_row: int, width_pt: float, measure: TextMeasurer
+    column: Column, value: CellValue, sheet_row: int, width_pt: float, measure: TextMeasurer
 ) -> _ResolvedCell:
-    """データセル 1 つを列幅に収めた結果を返す。"""
-    return _resolve_text(column, cell_text(column, row), sheet_row, width_pt, measure)
+    """データセル 1 つを列幅に収めた結果を返す。表示文字列(書式適用後)で判定する。"""
+    return _resolve_text(
+        column, value.display, sheet_row, width_pt, measure, wrappable=value.wrappable
+    )
 
 
 def solve(
@@ -345,11 +378,13 @@ def solve(
     rows: list[Any],
     *,
     measure: TextMeasurer = default_measure,
+    sheet_name: str | None = None,
 ) -> PlacementPlan:
     """制約解決のエントリポイント。PlacementPlan を返す純粋関数。
 
     列幅・行高・改ページを解決し、シート座標(1 始まり。1 行目ヘッダ、2 行目以降データ)
     へ写して PlacementPlan を組み立てる。幅は Excel 列幅単位、高さは pt へ変換して載せる。
+    `sheet_name` はそのまま plan に載せる(backend が自分で決めないように)。
     """
     columns = _columns(table)
     column_widths_pt = resolve_column_widths(table, rows, page, measure=measure)
@@ -371,6 +406,7 @@ def solve(
     plan = PlacementPlan(
         header_rows=1 if table.repeat_header else 0,
         page=_page_setup(page),
+        sheet_name=sheet_name,
     )
 
     # ヘッダ行。
@@ -392,15 +428,19 @@ def solve(
         sheet_row = data_index + 2
         plan.row_heights[sheet_row] = pt_to_excel_row_height(row_heights_pt[data_index])
         for column in columns:
+            value = cell_value(column, row)
             resolved = _resolved_cell(
-                column, row, sheet_row, column_widths_pt[column.index], measure
+                column, value, sheet_row, column_widths_pt[column.index], measure
             )
             plan.warnings.extend(resolved.warnings)
             plan.cells.append(
                 CellPlacement(
                     row=sheet_row,
                     col=column.index + 1,
-                    value=resolved.text,
+                    # 型を保った値(表示文字列ではない)と、その解読・表示に要る情報。
+                    value=value.value,
+                    value_kind=value.kind,
+                    number_format=value.number_format,
                     font_pt=resolved.font_pt,
                     wrap=resolved.wrap,
                 )
