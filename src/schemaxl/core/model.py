@@ -34,7 +34,7 @@ from schemaxl.core.errors import (
 )
 from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, default_measure, normalize
 from schemaxl.core.units import Length
-from schemaxl.core.values import CellValue, check_number_format, to_cell_value
+from schemaxl.core.values import CellValue, check_number_format, check_text, to_cell_value
 
 if TYPE_CHECKING:
     from schemaxl.backends.base import Backend, StrPath
@@ -128,6 +128,9 @@ class Layout:
         # 表示を再現できない書式は幅を見積もれないので、宣言の時点で拒否する。
         if self.number_format is not None:
             check_number_format(self.number_format)
+        check_text(self.header, "header")
+        if self.join is not None:
+            check_text(self.join, "join")
 
 
 # --- ページ設定 -----------------------------------------------------------

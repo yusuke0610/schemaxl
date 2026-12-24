@@ -265,3 +265,17 @@ def test_non_finite_error_does_not_contain_the_value() -> None:
     with pytest.raises(ValueError, match="NaN・無限大") as exc:
         cv(Decimal("NaN123"))
     assert "123" not in str(exc.value)
+
+
+@pytest.mark.parametrize("char", ["\x00", "\x0b", "\x1f", "\ud800", "\ufffe", "\uffff"])
+@pytest.mark.parametrize("wrap", [str, lambda text: ["正常", text]])
+def test_text_excel_cannot_store_is_rejected_without_revealing_it(char, wrap) -> None:
+    with pytest.raises(ValueError, match="f: Excel に書けない文字") as exc:
+        cv(wrap(f"秘密{char}の値"))
+    assert f"U+{ord(char):04X}" in str(exc.value)
+    assert "秘密" not in str(exc.value)
+
+
+@pytest.mark.parametrize("text", ["改行\nあり", "タブ\tあり", "復帰\rあり", "😀", "\x7f"])
+def test_text_excel_can_store_is_kept(text) -> None:
+    assert cv(text).value == text

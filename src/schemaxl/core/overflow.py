@@ -19,6 +19,8 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from schemaxl.core.values import check_text
+
 # Excel 標準フォント (Calibri) の既定サイズ。base_font_pt の既定値。
 DEFAULT_FONT_PT = 11.0
 
@@ -52,6 +54,9 @@ class Truncate(OverflowStrategy):
     """
 
     marker: str = "…"
+
+    def __post_init__(self) -> None:
+        check_text(self.marker, "marker")
 
 
 @dataclass(frozen=True)
