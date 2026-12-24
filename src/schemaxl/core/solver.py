@@ -37,6 +37,9 @@ LINE_HEIGHT_FACTOR = 1.2
 # 1 文字ずつに退化し、帳票として読めなくなる。
 MIN_COLUMN_WIDTH_PT = DEFAULT_FONT_PT
 
+# mm → pt の換算で生じる丸め誤差の許容量。ちょうど収まる構成を「超過」と判定しない。
+_TOLERANCE_PT = 1e-6
+
 
 def _paper_size_pt(page: A4) -> tuple[float, float]:
     """向きを適用した用紙の物理サイズ(幅, 高さ)を pt で返す。"""
@@ -165,7 +168,7 @@ def resolve_column_widths(
         widths[column.index] = width
         fixed_total += width
 
-    if fixed_total > printable_width:
+    if fixed_total > printable_width + _TOLERANCE_PT:
         overage = fixed_total - printable_width
         raise LayoutError(
             f"列幅合計 {fixed_total:.1f}pt が印字可能幅 {printable_width:.1f}pt "
@@ -177,14 +180,14 @@ def resolve_column_widths(
         minimums = [_fill_min_pt(spec) for _, spec in fill_columns]
         remaining = printable_width - fixed_total
         required = sum(minimums)
-        if remaining < required:
+        if remaining < required - _TOLERANCE_PT:
             shortfall = required - remaining
             raise LayoutError(
                 f"Fill 列 {len(fill_columns)} 個の最小幅合計 {required:.1f}pt に対し、"
                 f"残り幅は {remaining:.1f}pt しかない({shortfall:.1f}pt 不足)",
                 overage_pt=shortfall,
             )
-        surplus = (remaining - required) / len(fill_columns)
+        surplus = max(0.0, remaining - required) / len(fill_columns)
         for (column, _), minimum in zip(fill_columns, minimums):
             widths[column.index] = minimum + surplus
 
@@ -243,10 +246,17 @@ def resolve_page_breaks(
     繰り返さない場合もヘッダは 1 ページ目(シート 1 行目)に載るので、1 ページ目だけ計上する。
     `header_height_pt` を省略すると 1 行ぶんとみなす(ヘッダが折り返す場合は
     `solve` が実際の高さを渡す。渡さないと繰り返しヘッダのぶんを過小に見積もる)。
-    1 行だけでページに収まらない場合は LayoutError(仕様決定3)。
+    1 行だけでページに収まらない場合は LayoutError(仕様決定3)。ヘッダだけで収まらない場合も同じ。
     """
     _, printable_height = _printable_size_pt(page)
     header_pt = _header_height_pt() if header_height_pt is None else header_height_pt
+    if header_pt > printable_height:
+        overage = header_pt - printable_height
+        raise LayoutError(
+            f"ヘッダの高さ {header_pt:.1f}pt がページ印字可能高 {printable_height:.1f}pt "
+            f"を {overage:.1f}pt 超過",
+            overage_pt=overage,
+        )
     available = printable_height - (header_pt if table.repeat_header else 0.0)
 
     breaks: list[int] = []

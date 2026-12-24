@@ -25,7 +25,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
 # plan に載せる値の型。いずれも JSON がそのまま表せる。
@@ -66,8 +66,15 @@ _EXCEL_MAX_DIGITS = 15
 # 「標準」表示は整数部が 11 桁を超えると指数表記(4.90123E+12)に切り替わる。
 _GENERAL_MAX_INTEGER_DIGITS = 11
 
+# Excel の数値の範囲。外側は 0 に化けるか、保存できない。
+_EXCEL_MIN_NUMBER = Decimal("2.2251E-308")
+_EXCEL_MAX_NUMBER = Decimal("9.99999999999999E+307")
+
 # Excel の日付の起点。これより前の日付はシリアル値で表せない。
 _EXCEL_MIN_YEAR = 1900
+
+# Excel の日時の上限。これを超える端数は、保存時の丸めで表せない日付(10000 年)になる。
+_EXCEL_MAX_DATETIME = datetime.fromisoformat("9999-12-31T23:59:59")
 
 
 @dataclass(frozen=True)
@@ -106,10 +113,31 @@ def _format_number(value: float | Decimal, number_format: str) -> str:
     decimals = len(match["dec"] or "")
     grouping = "," if match["int"] == "#,##0" else ""
     percent = match["pct"] == "%"
-    number = Decimal(value) if not isinstance(value, float) else value
+    # Excel と同じく 10 進で四捨五入する(2 進のまま丸めると 9.995 が "9.99" になり、
+    # 実際の表示 "10.00" より短く見積もる)。呼び出し側の Decimal コンテキストには依存させない。
+    number = _to_decimal(value)
+    context = Context(prec=len(number.as_tuple().digits) + 400 + decimals, rounding=ROUND_HALF_UP)
     if percent:
-        number = number * 100
+        number = number.scaleb(2, context=context)
+    number = number.quantize(Decimal(1).scaleb(-decimals), context=context)
     return f"{number:{grouping}.{decimals}f}" + ("%" if percent else "")
+
+
+def _to_decimal(value: float | Decimal) -> Decimal:
+    """数値を見た目どおりの 10 進数にする(float は最短の 10 進表現)。"""
+    return Decimal(float.__repr__(value)) if isinstance(value, float) else Decimal(value)
+
+
+def _is_finite(value: float | Decimal) -> bool:
+    # Decimal("1E309") は有限だが、float に直す math.isfinite では無限大と判定される。
+    if isinstance(value, Decimal):
+        return value.is_finite()
+    return not isinstance(value, float) or math.isfinite(value)
+
+
+def _in_excel_range(value: float | Decimal) -> bool:
+    magnitude = _to_decimal(value).copy_abs()
+    return magnitude == 0 or _EXCEL_MIN_NUMBER <= magnitude <= _EXCEL_MAX_NUMBER
 
 
 def _general_number(value: float | Decimal) -> str:
@@ -140,12 +168,14 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
     """数値を `CellValue` へ変換する。Excel が数値として保てない値は黙って壊さない。"""
     if number_format is not None:
         _check_kind(field_name, number_format, date_like=False)
-    # int は常に有限(巨大な int を float に通すと OverflowError になるので調べない)。
-    if isinstance(raw, (float, Decimal)) and not math.isfinite(raw):
+    if not _is_finite(raw):
         raise ValueError(
             f"{field_name}: NaN・無限大は Excel の数値として書けない: {raw!r}"
             "(欠損値なら None を渡す)"
         )
+    if not _in_excel_range(raw):
+        text = float.__repr__(raw) if isinstance(raw, float) else str(Decimal(raw))
+        return CellValue(text, "text", None, text)
     if not isinstance(raw, float):
         if _loses_integer_digits(raw):
             text = (
@@ -167,7 +197,7 @@ def _date_cell(raw: date, kind: Literal["date", "datetime"], fmt: str) -> CellVa
     # Excel の日時はタイムゾーンを持たないので naive のまま(date の時刻は 0:00)。
     as_datetime = raw if isinstance(raw, datetime) else datetime.combine(raw, time())
     display = _DATE_FORMATS[fmt](as_datetime)
-    if raw.year < _EXCEL_MIN_YEAR:
+    if raw.year < _EXCEL_MIN_YEAR or as_datetime > _EXCEL_MAX_DATETIME:
         return CellValue(display, "text", None, display)
     return CellValue(raw.isoformat(), kind, fmt, display)
 
