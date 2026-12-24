@@ -91,8 +91,8 @@ def _run_check(args: argparse.Namespace) -> int:
 
     try:
         findings = check(report)
-    except (LayoutError, TypeError, ValueError) as error:
-        # 行モデルを推論できない・戦略の指定が不正など、宣言そのものの誤り。
+    except (LayoutError, NameError, TypeError, ValueError) as error:
+        # 行モデルを推論できない・型注釈の名前が見つからない・戦略の指定が不正など、宣言の誤り。
         print(f"schemaxl check: {type(error).__name__}: {error}", file=sys.stderr)
         return EXIT_USAGE
     render = _render_json if args.format == "json" else _render_text

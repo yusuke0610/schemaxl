@@ -806,3 +806,30 @@ def test_a_number_that_exactly_fits_a_fill_column_does_not_warn() -> None:
     rows = [{"a": "", "b": 10**120}]
     plan = solve(A4(margin=mm(15)), Table(bind=Row), rows, measure=one_mm_per_char)
     assert plan.warnings == []
+
+
+def test_a_long_id_written_as_text_is_not_truncated() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        code: Annotated[int, Layout(header="番", width=Auto(max=mm(10)), overflow=Truncate())]
+
+    plan = solve(A4(margin=mm(15)), Table(bind=Row), [{"code": 12345678901234567}])
+    assert plan.cells[-1].value == "12345678901234567"
+    assert [w.kind for w in plan.warnings] == ["overflow"]
+
+
+def test_a_marker_that_does_not_fit_reports_its_own_overage() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        v: Annotated[str, Layout(header="", width=Auto(max=pt(11)), overflow=Truncate("..."))]
+
+    plan = solve(
+        A4(margin=mm(15)),
+        Table(bind=Row),
+        [{"v": "ab"}],
+        measure=lambda text, font_pt: len(text) * font_pt,
+    )
+    overage = {w.kind: w.overage_pt for w in plan.warnings}
+    assert overage == {"overflow": pytest.approx(22), "truncated": pytest.approx(11)}
