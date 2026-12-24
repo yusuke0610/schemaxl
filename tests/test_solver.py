@@ -654,6 +654,19 @@ def test_numbers_in_a_wrap_column_are_not_wrapped_and_warn_when_they_do_not_fit(
     assert warning.overage_pt == pytest.approx(12 * 11.0 - mm(10).to_pt())
 
 
+def test_numbers_in_a_fill_column_without_overflow_warn_when_they_do_not_fit() -> None:
+    # overflow 未宣言でも、数値は「###」になって値がまるごと読めなくなる。
+    class Row(BaseModel):
+        name: Annotated[str, Layout(header="n", width=Auto())]
+        qty: Annotated[int, Layout(header="q", width=Fill(min=mm(5)))]
+
+    from schemaxl.core.solver import solve
+
+    rows = [{"name": "あ" * 44, "qty": 123456789}]
+    plan = solve(A4(margin=mm(15)), Table(bind=Row), rows)
+    assert [(w.kind, w.field_name, w.row) for w in plan.warnings] == [("overflow", "qty", 2)]
+
+
 def test_numbers_that_fit_in_a_wrap_column_do_not_warn() -> None:
     from schemaxl.core.solver import solve
 

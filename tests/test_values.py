@@ -138,3 +138,72 @@ def test_unsupported_formats_are_rejected_when_the_layout_is_declared(number_for
     # 表示を再現できない書式は幅を見積もれないので、Layout の宣言時点で落とす。
     with pytest.raises(ValueError, match="未対応の number_format"):
         Layout(header="金額", number_format=number_format)
+
+
+# --- Excel が保てない値を黙って壊さない -----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "number_format", "text"),
+    [
+        (12345678901234567, None, "12345678901234567"),
+        (-12345678901234567, "#,##0", "-12,345,678,901,234,567"),
+        (Decimal("12345678901234567.89"), None, "12345678901234567.89"),
+    ],
+)
+def test_integers_beyond_excel_precision_are_written_as_text(raw, number_format, text) -> None:
+    # Excel の有効桁は 15 桁。数値のまま書くと下の桁が 0 に化ける。
+    value = cv(raw, number_format)
+    assert (value.value, value.kind, value.display) == (text, "text", text)
+    assert value.number_format is None
+
+
+def test_fifteen_digits_and_trailing_zeros_stay_numeric() -> None:
+    assert cv(123456789012345).kind == "number"
+    assert cv(10**17).kind == "number"  # 有効桁は 1 桁なので失われない
+
+
+@pytest.mark.parametrize(
+    ("raw", "number_format", "display"),
+    [
+        (12345678901, None, "12345678901"),
+        (4901234567894, "0", "4901234567894"),  # JAN コード
+        (Decimal("123456789012.50"), "0.00", "123456789012.50"),
+        (Decimal(10**12) / 3, "0.000", "333333333333.333"),
+    ],
+)
+def test_long_integers_get_a_format_that_avoids_scientific_notation(
+    raw, number_format, display
+) -> None:
+    # 「標準」表示は 12 桁以上で指数表記になり、計測した幅とも食い違う。
+    value = cv(raw)
+    assert (value.number_format, value.display) == (number_format, display)
+
+
+@pytest.mark.parametrize(
+    "raw", [float("nan"), float("inf"), float("-inf"), Decimal("NaN"), Decimal("Infinity")]
+)
+def test_non_finite_numbers_are_rejected(raw) -> None:
+    with pytest.raises(ValueError, match="f: NaN・無限大"):
+        cv(raw)
+
+
+def test_huge_int_does_not_overflow() -> None:
+    assert cv(10**400 + 1).kind == "text"
+
+
+@pytest.mark.parametrize(
+    ("raw", "number_format", "text"),
+    [
+        (date(1899, 12, 31), None, "1899-12-31"),
+        (date(1868, 1, 25), "yyyy/m/d", "1868/1/25"),
+        (datetime.fromisoformat("1899-12-31T08:05"), "yyyy/mm/dd hh:mm", "1899/12/31 08:05"),
+    ],
+)
+def test_dates_before_1900_are_written_as_text(raw, number_format, text) -> None:
+    value = cv(raw, number_format)
+    assert (value.value, value.kind, value.number_format) == (text, "text", None)
+
+
+def test_first_excel_date_stays_a_date() -> None:
+    assert cv(date(1900, 1, 1)).kind == "date"
