@@ -59,7 +59,7 @@ _DATE_FORMATS: dict[str, Callable[[datetime], str]] = {
 DEFAULT_DATE_FORMAT = "yyyy-mm-dd"
 DEFAULT_DATETIME_FORMAT = "yyyy-mm-dd hh:mm:ss"
 
-# 書式未指定の float の表示桁。Excel の「標準」表示は有効桁が約 11 桁。
+# 書式未指定の小数の表示桁。Excel の「標準」表示は有効桁が約 11 桁。
 # これより長く見積もる分には列が広くなるだけで見切れない(安全側)。
 _GENERAL_FLOAT_DIGITS = 11
 
@@ -157,11 +157,11 @@ def _in_excel_range(value: float | Decimal) -> bool:
 
 
 def _general_number(value: float | Decimal) -> str:
-    if isinstance(value, float):
-        return format(value, f".{_GENERAL_FLOAT_DIGITS}g")
+    """書式未指定の数値の表示。Decimal の書き方(1E+5、1.500)ではなく値で決める。"""
     if isinstance(value, Decimal) and value == value.to_integral_value():
-        # Decimal("1E+5") も Excel には 100000 と表示される(桁数の多い値はここに来ない)。
-        return str(int(value))
+        return str(int(value))  # 桁数の多い値はここに来ない
+    if isinstance(value, (float, Decimal)):
+        return format(float(value), f".{_GENERAL_FLOAT_DIGITS}g")
     return str(value)
 
 
