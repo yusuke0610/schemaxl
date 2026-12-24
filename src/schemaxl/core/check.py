@@ -124,7 +124,9 @@ class _FreeText:
 def _acceptor(model: type[Any], name: str) -> Callable[[str], Any]:
     """フィールドの型注釈に書かれた検証・変換を、値 1 つに適用する関数を返す。"""
     field_info = _field_info(model, name)
-    annotation: Any = Annotated[(field_info.annotation, *field_info.metadata)]
+    parts = (field_info.annotation, *field_info.metadata)
+    # Annotated[(a, *b)] と直接書くと、mypy 2.5 が Python 3.10 で使えない構文と誤検知する。
+    annotation: Any = Annotated[parts]
     adapter: TypeAdapter[Any] = TypeAdapter(annotation, config=model.model_config)
 
     def accept(text: str) -> Any:
