@@ -2,9 +2,12 @@
 
 公開 API はこのモジュールから re-export する。詳細な設計は README.md を参照。
 
-現時点では骨格 (skeleton) のみ。各シンボルの実体は未実装。
+`__version__` はパッケージバージョンの単一の真実(pyproject.toml は hatch の
+dynamic version でここを読む)。
 """
 
+from schemaxl.backends.base import Backend
+from schemaxl.core.check import check
 from schemaxl.core.model import (
     A4,
     Auto,
@@ -13,18 +16,24 @@ from schemaxl.core.model import (
     Report,
     Table,
 )
-from schemaxl.core.overflow import Shrink, Wrap
+from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
+from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.units import mm, pt
 
 __all__ = [
     "A4",
     "Auto",
+    "Backend",
     "Fill",
     "Layout",
+    "PlacementPlan",
     "Report",
     "Shrink",
     "Table",
+    "TextMeasurer",
+    "Truncate",
     "Wrap",
+    "check",
     "mm",
     "pt",
 ]

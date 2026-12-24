@@ -10,6 +10,10 @@
 
 ### Added
 
+- `schemaxl check`(CLI)と `schemaxl.check`: データなしで、宣言だけから紙に収まらない構成を検出する(#14)
+- overflow 戦略 `Truncate`: 収まる位置で切り詰めて省略記号を付す(#15)
+- `Report.plan`、`Report.render` の `measure` / `backend` / `sheet_name`、`Backend` プロトコル(#12)
+- `Layout.number_format`: Excel の表示書式の指定(#9)
 - CI でカバレッジを計測し、層ごとの閾値(core 95% / backends 85%)を課す
 - CI で sdist / wheel をビルドし `twine check` を通す
 - `v*` タグの push で PyPI へ公開するリリースワークフロー(Trusted Publishing)
@@ -18,7 +22,15 @@
 
 ### Changed
 
+- 数値・日付・論理値を文字列ではなくモデルの型のまま書き出す。Excel が保てない値(整数部が 15 桁を
+  超える整数、1900 年より前の日付)は文字列で書き、NaN・無限大は `ValueError` にする(#9)
+- 数値・日付が列幅に収まらないときは、`overflow` を宣言していない列でもレイアウト警告にする(#9)
 - dev 依存の ruff / mypy をマイナーバージョンまで固定した(更新は Dependabot の PR 経由)
+
+### Fixed
+
+- 未対応の `break_inside="auto"` を黙って無視せず `ValueError` にする(#4)
+- `Length` の等価比較とハッシュが単位に依存していたのを直し、NaN・無限大を拒否する(#7)
 
 ## [0.1.0.dev0]
 

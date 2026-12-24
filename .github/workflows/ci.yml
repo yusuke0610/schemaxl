@@ -53,6 +53,10 @@ jobs:
       - name: Coverage (backends >= 85%)
         run: coverage report --include='*/schemaxl/backends/*' --fail-under=85
 
+      # 自リポジトリの example を静的検証する(ドッグフーディング)。
+      - name: schemaxl check (examples)
+        run: schemaxl check examples.allergy_report:AllergyReport
+
   package:
     name: build & twine check
     runs-on: ubuntu-latest
