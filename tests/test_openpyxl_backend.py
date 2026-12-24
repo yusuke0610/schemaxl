@@ -232,3 +232,27 @@ def test_interior_apostrophe_in_a_sheet_name_is_allowed(tmp_path) -> None:
     path = tmp_path / "report.xlsx"
     write_xlsx(replace(_fixed_plan(), sheet_name="O'Brien"), str(path))
     assert load_workbook(str(path)).sheetnames == ["O'Brien"]
+
+
+# --- 文字列を数式・エラー値として書かない(#29) -----------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["=1+1", '=HYPERLINK("https://example.com","x")', "==", "#N/A", "#REF!", "=", "+1", "普通"],
+)
+def test_text_is_never_written_as_a_formula_or_error(tmp_path, text) -> None:
+    path = tmp_path / "report.xlsx"
+    write_xlsx(PlacementPlan(cells=[CellPlacement(row=1, col=1, value=text, font_pt=8)]), path)
+
+    cell = load_workbook(path).active["A1"]
+    assert (cell.value, cell.data_type) == (text, "s")
+    assert cell.font.size == 8
+
+
+@pytest.mark.parametrize(("text", "quoted"), [("=1+1", True), ("#N/A", True), ("普通", False)])
+def test_formula_like_text_stays_text_when_edited_in_excel(tmp_path, text, quoted) -> None:
+    # quotePrefix が無いと、Excel でセルを編集して確定した時点で数式に変わってしまう。
+    path = tmp_path / "report.xlsx"
+    write_xlsx(PlacementPlan(cells=[CellPlacement(row=1, col=1, value=text)]), path)
+    assert bool(load_workbook(path).active["A1"].quotePrefix) is quoted

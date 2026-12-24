@@ -79,6 +79,18 @@ def _decode_value(cell: CellPlacement) -> Any:
     return cell.value
 
 
+def _keep_as_text(target: Any) -> None:
+    """openpyxl が数式・エラー値と推測した文字列を、文字列のまま書かせる。
+
+    openpyxl は "=1+1" を数式、"#N/A" をエラー値として書く。外部から受け取った値が数式として
+    実行されるのを防ぐため、plan の文字列は常に文字列として扱う。quotePrefix は、Excel で
+    そのセルを編集して確定したときに数式へ変わるのを防ぐ印(表示には影響しない)。
+    """
+    if isinstance(target.value, str) and target.data_type != "s":
+        target.data_type = "s"
+        target.quotePrefix = True
+
+
 def _a1_range(area: CellRange) -> str:
     """CellRange を A1 記法("A1:C10")へ変換する。"""
     first = f"{get_column_letter(area.first_col)}{area.first_row}"
@@ -107,6 +119,7 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
 
     for cell in plan.cells:
         target = worksheet.cell(row=cell.row, column=cell.col, value=_decode_value(cell))
+        _keep_as_text(target)
         if cell.number_format is not None:
             target.number_format = cell.number_format
         if cell.font_pt is not None:
