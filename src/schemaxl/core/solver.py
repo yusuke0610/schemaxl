@@ -328,7 +328,7 @@ def _resolve_text(
     if not wrappable and (column.overflow is None or isinstance(column.overflow, (Wrap, Truncate))):
         overage_pt = measure(text, DEFAULT_FONT_PT) - width_pt
         unwrappable_warnings: tuple[LayoutWarning, ...] = ()
-        if overage_pt > 0:
+        if overage_pt > _TOLERANCE_PT:
             unwrappable_warnings = (
                 LayoutWarning(
                     message=(

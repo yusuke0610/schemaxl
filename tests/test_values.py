@@ -247,3 +247,21 @@ def test_display_rounds_half_up_like_excel() -> None:
     # 2 進の誤差で 9.99 に丸めると、Excel の表示(10.00)より 1 文字短く見積もる。
     assert cv(9.995, "0.00").display == "10.00"
     assert cv(Decimal("0.125"), "0.00").display == "0.13"
+
+
+def test_display_uses_the_fifteen_digits_excel_keeps() -> None:
+    # Excel は 15 桁に丸めて保持するので、桁上がりで 1 文字増える。
+    value = cv(Decimal("999999999999999.99"), "0.00")
+    assert (value.kind, value.display) == ("decimal", "1000000000000000.00")
+
+
+@pytest.mark.parametrize("number_format", ["yyyy-mm-dd hh:mm", "yyyy/mm/dd hh:mm:ss"])
+def test_years_below_1000_keep_four_digits(number_format) -> None:
+    value = cv(datetime.fromisoformat("0999-09-03T08:05"), number_format)
+    assert value.display.startswith("0999")
+
+
+def test_non_finite_error_does_not_contain_the_value() -> None:
+    with pytest.raises(ValueError, match="NaN・無限大") as exc:
+        cv(Decimal("NaN123"))
+    assert "123" not in str(exc.value)

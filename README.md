@@ -100,8 +100,9 @@ AllergyReport.render(
 ### レンダリング前の静的検証(`schemaxl check`)
 
 データを一切見ずに、行モデルの宣言だけから「紙に収まらない」構成を検出する。
-`max_length` いっぱいまで最も幅の広い文字で埋めた **最悪ケースの 1 行** を実物の solver に
-通すので、検証とレンダリングの判定は食い違わない。
+`max_length` いっぱいまで最も幅の広い文字で埋めた行や、折り返しの行数が最大になる行など、
+**最悪ケースになりうる行** をすべて実物の solver に通すので、検証とレンダリングの判定は食い違わない
+(独自の `measure` を渡す場合、最も幅の広い文字は代表的な文字の中から選ぶ)。
 
 ```bash
 schemaxl check myapp.reports:AllergyReport            # error があれば終了コード 1
@@ -124,7 +125,7 @@ findings = check(AllergyReport)                       # list[LayoutWarning](実�
 
 error / warning の線引きは `render(strict=True)` が止めるもの・止めないものと同じ。
 終了コードは 0(問題なし)/ 1(error、`--strict` なら warning も)/ 2(対象を import できない等)。
-`date` / `datetime` / `bool` / `Literal` / `Enum` の列は、取りうる値のうち表示が最も広いものを最悪ケースに使う。
+`date` / `datetime` / `bool` / `Literal` / `Enum` の列は、取りうる値から最悪ケースを作る。
 数値の列は最悪ケースを作らず、警告も出さない(桁数の上限を宣言する手段がまだ無い)。
 
 ## API スケッチ

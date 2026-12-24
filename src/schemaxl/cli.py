@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import json
 import os
@@ -23,7 +24,7 @@ from typing import Any
 
 from schemaxl.core.check import check, is_error
 from schemaxl.core.errors import LayoutError, LayoutWarning
-from schemaxl.core.model import Report
+from schemaxl.core.model import A4, Report, Table
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -43,9 +44,9 @@ def _load_report(target: str) -> type[Report[Any]]:
         obj = getattr(obj, attr)
     if not (isinstance(obj, type) and issubclass(obj, Report)):
         raise TypeError(f"{target} は Report のサブクラスではない: {obj!r}")
-    missing = [name for name in ("page", "body") if not hasattr(obj, name)]
-    if missing:
-        raise TypeError(f"{target} に {' / '.join(missing)} が宣言されていない")
+    for name, kind in (("page", A4), ("body", Table)):
+        if not isinstance(getattr(obj, name, None), kind):
+            raise TypeError(f"{target} の {name} が {kind.__name__} として宣言されていない")
     return obj
 
 
@@ -79,7 +80,9 @@ def _render_json(target: str, findings: list[LayoutWarning]) -> str:
 
 def _run_check(args: argparse.Namespace) -> int:
     try:
-        report = _load_report(args.target)
+        # 対象モジュールが import 時に print しても、標準出力(JSON)を壊さない。
+        with contextlib.redirect_stdout(sys.stderr):
+            report = _load_report(args.target)
     except Exception as error:  # noqa: BLE001
         # 対象モジュールの import は任意のコードを実行するので、どんな例外も起こりうる
         # (SyntaxError 等)。素通しすると終了コード 1 になり「error あり」と区別できない。
