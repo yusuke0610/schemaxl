@@ -10,6 +10,7 @@ solver は純粋関数なので、ファイル I/O・openpyxl なしで検証で
 を扱う。
 """
 
+import traceback
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
@@ -806,6 +807,34 @@ def test_a_number_that_exactly_fits_a_fill_column_does_not_warn() -> None:
     rows = [{"a": "", "b": 10**120}]
     plan = solve(A4(margin=mm(15)), Table(bind=Row), rows, measure=one_mm_per_char)
     assert plan.warnings == []
+
+
+@pytest.mark.parametrize("width", [Auto(), Fill])
+def test_a_value_that_cannot_be_written_is_located(width) -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="a")]
+        b: Annotated[str, Layout(header="b", width=width)]
+
+    rows = [{"a": "", "b": "正常"}, {"a": "", "b": "秘密\x0bの値"}]
+    with pytest.raises(ValueError, match=r"^行 3 / 列 2: b: ") as exc:
+        solve(A4(margin=mm(15)), Table(bind=Row), rows)
+    # 元の例外を連鎖させても、トレースバックに値は出ない。
+    assert "秘密" not in "".join(traceback.format_exception(exc.type, exc.value, None))
+
+
+@pytest.mark.parametrize(
+    "declare",
+    [
+        lambda: Layout(header="備\x0b考"),
+        lambda: Layout(header="備考", join="\x0b"),
+        lambda: Truncate(marker="\x0b"),
+    ],
+)
+def test_declared_text_excel_cannot_store_is_rejected(declare) -> None:
+    with pytest.raises(ValueError, match=r"U\+000B"):
+        declare()
 
 
 def test_a_long_id_written_as_text_is_not_truncated() -> None:

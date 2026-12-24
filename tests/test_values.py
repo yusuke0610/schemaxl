@@ -41,7 +41,8 @@ def test_bool_is_a_logical_value_displayed_like_excel() -> None:
 
 def test_decimal_is_encoded_as_a_string_to_stay_json_safe() -> None:
     value = cv(Decimal("1234.50"))
-    assert (value.value, value.kind, value.display) == ("1234.50", "decimal", "1234.50")
+    # 値は元の書き方のまま。表示(幅の計測)は、書式未指定の Excel と同じく末尾の 0 を出さない。
+    assert (value.value, value.kind, value.display) == ("1234.50", "decimal", "1234.5")
 
 
 def test_date_gets_a_default_format_and_iso_encoding() -> None:
@@ -267,6 +268,20 @@ def test_non_finite_error_does_not_contain_the_value() -> None:
     assert "123" not in str(exc.value)
 
 
+@pytest.mark.parametrize("char", ["\x00", "\x0b", "\x1f", "\ud800", "\ufffe", "\uffff"])
+@pytest.mark.parametrize("wrap", [str, lambda text: ["正常", text]])
+def test_text_excel_cannot_store_is_rejected_without_revealing_it(char, wrap) -> None:
+    with pytest.raises(ValueError, match="f: Excel に書けない文字") as exc:
+        cv(wrap(f"秘密{char}の値"))
+    assert f"U+{ord(char):04X}" in str(exc.value)
+    assert "秘密" not in str(exc.value)
+
+
+@pytest.mark.parametrize("text", ["改行\nあり", "タブ\tあり", "復帰\rあり", "😀", "\x7f"])
+def test_text_excel_can_store_is_kept(text) -> None:
+    assert cv(text).value == text
+
+
 def test_display_does_not_depend_on_the_callers_exponent_limits() -> None:
     with localcontext() as context:
         context.prec = 2
@@ -276,9 +291,17 @@ def test_display_does_not_depend_on_the_callers_exponent_limits() -> None:
 
 @pytest.mark.parametrize(
     ("raw", "display"),
-    [("1E+5", "100000"), ("-2.5E+3", "-2500"), ("0E+3", "0"), ("1.50", "1.50"), ("0.25", "0.25")],
+    [
+        ("1E+5", "100000"),
+        ("-2.5E+3", "-2500"),
+        ("0E+3", "0"),
+        ("1.50", "1.5"),
+        ("0.25", "0.25"),
+        ("1E-7", "1e-07"),
+        ("0.3333333333333333333333333333", "0.33333333333"),
+    ],
 )
-def test_decimal_exponents_are_displayed_like_excel(raw, display) -> None:
+def test_decimals_are_displayed_like_excel(raw, display) -> None:
     assert cv(Decimal(raw)).display == display
 
 

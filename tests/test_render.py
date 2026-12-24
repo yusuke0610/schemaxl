@@ -316,3 +316,22 @@ def test_layout_error_does_not_reveal_the_cell_value(tmp_path) -> None:
         report.render([{"note": SECRET}], tmp_path / "out.xlsx")
     assert SECRET[:3] not in str(exc.value)
     assert "行 2 / 列 1(note)" in str(exc.value)
+
+
+def test_formula_like_input_is_rendered_as_text_in_header_and_body(tmp_path) -> None:
+    class Row(BaseModel):
+        note: Annotated[str, Layout(header="=1+1", width=Auto())]
+        amount: Annotated[int, Layout(header="金額", width=Auto())]
+
+    class FormulaReport(Report[Row]):
+        page = A4(margin=mm(15))
+        body = Table()
+
+    path = tmp_path / "report.xlsx"
+    FormulaReport.render([{"note": "=2+2", "amount": 5}], path)
+    ws = load_workbook(path).active
+    assert [(c.value, c.data_type) for c in (ws["A1"], ws["A2"], ws["B2"])] == [
+        ("=1+1", "s"),
+        ("=2+2", "s"),
+        (5, "n"),
+    ]

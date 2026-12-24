@@ -124,12 +124,21 @@ def _fill_min_pt(width: FillWidth) -> float:
     return width.min.to_pt() if width.min is not None else MIN_COLUMN_WIDTH_PT
 
 
+def _cell_value(column: Column, row: Any, row_index: int) -> CellValue:
+    """1 セルの値を得る。Excel に書けない値なら、シート上の位置を添えて ValueError にする。"""
+    try:
+        return cell_value(column, row)
+    except ValueError as error:
+        place = f"行 {row_index + 2} / 列 {column.index + 1}"
+        raise ValueError(f"{place}: {error}") from error
+
+
 def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) -> float:
     """列の内容(ヘッダ + 全行)を 1 行で描いたときの最大幅 pt。
 
     値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
     """
-    texts = [column.header, *(cell_value(column, row).display for row in rows)]
+    texts = [column.header, *(_cell_value(column, row, n).display for n, row in enumerate(rows))]
     return max((measure(text, DEFAULT_FONT_PT) for text in texts), default=0.0)
 
 
@@ -230,7 +239,7 @@ def resolve_row_heights(
         heights[row_index] = max(
             (
                 _resolved_cell(
-                    col, cell_value(col, row), 0, column_widths[col.index], measure
+                    col, _cell_value(col, row, row_index), 0, column_widths[col.index], measure
                 ).height_pt()
                 for col in columns
             ),
@@ -462,7 +471,7 @@ def solve(
         sheet_row = data_index + 2
         plan.row_heights[sheet_row] = pt_to_excel_row_height(row_heights_pt[data_index])
         for column in columns:
-            value = cell_value(column, row)
+            value = _cell_value(column, row, data_index)
             resolved = _resolved_cell(
                 column, value, sheet_row, column_widths_pt[column.index], measure
             )

@@ -37,6 +37,10 @@ ValueKind = Literal["text", "number", "decimal", "bool", "date", "datetime"]
 # 数値書式: "0" / "0.00" / "#,##0" / "#,##0.00" / "0%" / "0.0%"。
 _NUMBER_FORMAT = re.compile(r"(?P<int>#,##0|0)(?:\.(?P<dec>0+))?(?P<pct>%?)")
 
+# xlsx の中身である XML 1.0 が許さない文字。書くと例外になるか、開けないファイルができる。
+# タブ・改行・復帰は許される。
+_UNSTORABLE_CHAR = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
 # 日付・時刻書式 → 表示文字列を作る関数。Excel の m / mm は文脈で「月」にも「分」にも
 # なるため、汎用の解釈器は持たず、表示を確実に再現できる書式だけを列挙する。
 _DATE_FORMATS: dict[str, Callable[[datetime], str]] = {
@@ -55,7 +59,7 @@ _DATE_FORMATS: dict[str, Callable[[datetime], str]] = {
 DEFAULT_DATE_FORMAT = "yyyy-mm-dd"
 DEFAULT_DATETIME_FORMAT = "yyyy-mm-dd hh:mm:ss"
 
-# 書式未指定の float の表示桁。Excel の「標準」表示は有効桁が約 11 桁。
+# 書式未指定の小数の表示桁。Excel の「標準」表示は有効桁が約 11 桁。
 # これより長く見積もる分には列が広くなるだけで見切れない(安全側)。
 _GENERAL_FLOAT_DIGITS = 11
 
@@ -153,11 +157,11 @@ def _in_excel_range(value: float | Decimal) -> bool:
 
 
 def _general_number(value: float | Decimal) -> str:
-    if isinstance(value, float):
-        return format(value, f".{_GENERAL_FLOAT_DIGITS}g")
+    """書式未指定の数値の表示。Decimal の書き方(1E+5、1.500)ではなく値で決める。"""
     if isinstance(value, Decimal) and value == value.to_integral_value():
-        # Decimal("1E+5") も Excel には 100000 と表示される(桁数の多い値はここに来ない)。
-        return str(int(value))
+        return str(int(value))  # 桁数の多い値はここに来ない
+    if isinstance(value, (float, Decimal)):
+        return format(float(value), f".{_GENERAL_FLOAT_DIGITS}g")
     return str(value)
 
 
@@ -229,6 +233,25 @@ def _check_kind(field_name: str, number_format: str, *, date_like: bool) -> None
         raise ValueError(f"{field_name}: 数値の値に日付書式 {number_format!r} は使えない")
 
 
+def check_text(text: str, name: str) -> None:
+    """Excel に書けない文字を含む文字列を ValueError にする。
+
+    取り除くと値が変わったことに気づけないので、直すのは呼び出し側に任せる。
+    文面には文字の番号だけを載せ、文字列そのものは載せない(ログへの漏れを防ぐ)。
+    """
+    found = _UNSTORABLE_CHAR.search(text)
+    if found is not None:
+        raise ValueError(
+            f"{name}: Excel に書けない文字(U+{ord(found.group()):04X})を"
+            f" {found.start() + 1} 文字目に含む"
+        )
+
+
+def _text_cell(text: str, field_name: str) -> CellValue:
+    check_text(text, field_name)
+    return CellValue(text, "text", None, text)
+
+
 def to_cell_value(
     raw: Any, *, join: str, number_format: str | None, field_name: str = "?"
 ) -> CellValue:
@@ -243,6 +266,8 @@ def to_cell_value(
       シリアル値で表せないので、書式適用後の文字列
     - list / tuple → `join` で結合した文字列
     - それ以外 → `str()` した文字列
+
+    文字列が Excel に書けない文字(垂直タブ等の制御文字)を含めば ValueError。
     """
     if raw is None:
         return CellValue(None, "text", None, "")
@@ -264,7 +289,5 @@ def to_cell_value(
         _check_kind(field_name, fmt, date_like=True)
         return _date_cell(raw, "date", fmt)
     if isinstance(raw, (list, tuple)):
-        text = join.join(str(item) for item in raw)
-        return CellValue(text, "text", None, text)
-    text = str(raw)
-    return CellValue(text, "text", None, text)
+        return _text_cell(join.join(str(item) for item in raw), field_name)
+    return _text_cell(str(raw), field_name)

@@ -19,6 +19,7 @@ from openpyxl.worksheet.pagebreak import Break
 from schemaxl.backends.base import StrPath
 from schemaxl.core.plan import CellPlacement, CellRange, PageSetup, PlacementPlan
 from schemaxl.core.units import pt_to_excel_margin
+from schemaxl.core.values import check_text
 
 # 用紙の呼称 → OOXML の paperSize コード。Excel 固有の符号化であって
 # レイアウト判断ではないため、backend 側に置く。
@@ -26,20 +27,24 @@ PAPER_SIZE_CODES = {"A4": 9}
 
 # Excel のシート名の制約。Excel 固有の決まりなので backend 側で検査する。
 MAX_SHEET_NAME_LENGTH = 31
-_FORBIDDEN_SHEET_NAME_CHARS = frozenset("[]:*?/\\")
+_FORBIDDEN_SHEET_NAME_CHARS = frozenset("[]:*?/\\\t\n\r")
 
 
 def _check_sheet_name(name: str) -> None:
-    """Excel がシート名として受け付けない名前を ValueError にする。"""
+    """Excel がシート名として受け付けない名前を ValueError にする。
+
+    シート名にはクラス名や氏名が入りうるので、文面に名前そのものは載せない。
+    """
     if not name or len(name) > MAX_SHEET_NAME_LENGTH:
-        raise ValueError(f"シート名は 1〜{MAX_SHEET_NAME_LENGTH} 文字: {name!r}({len(name)} 文字)")
-    forbidden = sorted(set(name) & _FORBIDDEN_SHEET_NAME_CHARS)
-    if forbidden:
-        raise ValueError(f"シート名に使えない文字 {''.join(forbidden)!r} を含む: {name!r}")
+        raise ValueError(f"シート名は 1〜{MAX_SHEET_NAME_LENGTH} 文字({len(name)} 文字だった)")
+    for position, char in enumerate(name, start=1):
+        if char in _FORBIDDEN_SHEET_NAME_CHARS:
+            raise ValueError(f"シート名に使えない文字 {char!r} を {position} 文字目に含む")
+    check_text(name, "シート名")
     if name.startswith("'") or name.endswith("'"):
-        raise ValueError(f"シート名の先頭・末尾にアポストロフィは使えない: {name!r}")
+        raise ValueError("シート名の先頭・末尾にアポストロフィは使えない")
     if name.lower() == "history":
-        raise ValueError(f"シート名 {name!r} は Excel の予約語")
+        raise ValueError("シート名 History は Excel の予約語")
 
 
 def _apply_page_setup(worksheet: Any, page: PageSetup) -> None:
@@ -79,6 +84,18 @@ def _decode_value(cell: CellPlacement) -> Any:
     return cell.value
 
 
+def _keep_as_text(target: Any) -> None:
+    """openpyxl が数式・エラー値と推測した文字列を、文字列のまま書かせる。
+
+    openpyxl は "=1+1" を数式、"#N/A" をエラー値として書く。外部から受け取った値が数式として
+    実行されるのを防ぐため、plan の文字列は常に文字列として扱う。quotePrefix は、Excel で
+    そのセルを編集して確定したときに数式へ変わるのを防ぐ印(表示には影響しない)。
+    """
+    if isinstance(target.value, str) and target.data_type != "s":
+        target.data_type = "s"
+        target.quotePrefix = True
+
+
 def _a1_range(area: CellRange) -> str:
     """CellRange を A1 記法("A1:C10")へ変換する。"""
     first = f"{get_column_letter(area.first_col)}{area.first_row}"
@@ -106,7 +123,12 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
         _apply_page_setup(worksheet, plan.page)
 
     for cell in plan.cells:
-        target = worksheet.cell(row=cell.row, column=cell.col, value=_decode_value(cell))
+        value = _decode_value(cell)
+        if isinstance(value, str):
+            # solver も検査するが、plan は直接組み立てられるので、書く直前にも確かめる。
+            check_text(value, f"セル {get_column_letter(cell.col)}{cell.row}")
+        target = worksheet.cell(row=cell.row, column=cell.col, value=value)
+        _keep_as_text(target)
         if cell.number_format is not None:
             target.number_format = cell.number_format
         if cell.font_pt is not None:
