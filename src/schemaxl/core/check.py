@@ -93,7 +93,7 @@ def _max_length(metadata: Iterable[Any]) -> int | None:
 
 
 # 書式ごとに桁数が最大になる日時("yyyy/m/d" は月・日が 2 桁のとき最も長い)。
-_WIDEST_DATETIME = datetime(2000, 12, 31, 23, 59, 59)  # noqa: DTZ001
+_WIDEST_DATETIME = datetime.fromisoformat("2000-12-31T23:59:59")
 
 
 def _worst_case_candidates(annotation: Any, metadata: list[Any], wide_char: str) -> list[Any]:
