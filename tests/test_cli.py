@@ -50,6 +50,13 @@ REPORTS = textwrap.dedent(
         page = A4(margin=mm(15))
         body = Table()
 
+    class UnknownNameRow(BaseModel):
+        name: Annotated["Missing", Layout(header="名")]
+
+    class UnknownName(Report[UnknownNameRow]):
+        page = A4(margin=mm(15))
+        body = Table()
+
     class NoneBody(Report[OkRow]):
         page = A4(margin=mm(15))
         body = None
@@ -113,6 +120,7 @@ def test_json_output(module, capsys) -> None:
         "{module}:NoBody",
         "{module}:NoRowModel",
         "{module}:NoneBody",
+        "{module}:UnknownName",
         "{module}:NonePage",
     ],
 )

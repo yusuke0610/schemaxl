@@ -323,6 +323,7 @@ def _resolve_text(
     measure: TextMeasurer,
     *,
     wrappable: bool = True,
+    truncatable: bool = True,
 ) -> _ResolvedCell:
     """文字列を列幅に収めた結果(表示文字列・フォント・折り返し・行数・警告)を返す。
 
@@ -333,8 +334,11 @@ def _resolve_text(
     切り詰めない。Excel は数値を折り返さず、収まらなければ「###」と表示するうえ、
     切り詰めた数値は別の値に見えてしまうため。収まらない場合は警告を積む。
     overflow 未宣言の列(狭い Fill 列など)でも、値がまるごと読めなくなるので同じく警告する。
+    `truncatable=False` は、桁を守るため文字列で書く長い ID なども含む(折り返しはできる)。
     """
-    if not wrappable and (column.overflow is None or isinstance(column.overflow, (Wrap, Truncate))):
+    if (not wrappable and (column.overflow is None or isinstance(column.overflow, Wrap))) or (
+        not truncatable and isinstance(column.overflow, Truncate)
+    ):
         overage_pt = measure(text, DEFAULT_FONT_PT) - width_pt
         unwrappable_warnings: tuple[LayoutWarning, ...] = ()
         if overage_pt > _TOLERANCE_PT:
@@ -360,6 +364,8 @@ def _resolve_text(
     # fit は「収まらなかった」ことをメッセージで返すだけで座標を知らない。
     # ここで行・列・フィールド名と超過量を付けて構造化する。
     overage_pt = measure(text, result.font_pt) - width_pt
+    # 収まらなかったのは表示する文字列(省略記号だけが残った場合はその記号)。
+    shown_overage_pt = max(measure(line, result.font_pt) for line in result.lines) - width_pt
     warnings = tuple(
         LayoutWarning(
             message=message,
@@ -367,7 +373,7 @@ def _resolve_text(
             field_name=column.field_name,
             row=sheet_row,
             col=column.index + 1,
-            overage_pt=overage_pt if overage_pt > 0 else None,
+            overage_pt=shown_overage_pt if shown_overage_pt > 0 else None,
         )
         for message in result.warnings
     )
@@ -399,7 +405,13 @@ def _resolved_cell(
 ) -> _ResolvedCell:
     """データセル 1 つを列幅に収めた結果を返す。表示文字列(書式適用後)で判定する。"""
     return _resolve_text(
-        column, value.display, sheet_row, width_pt, measure, wrappable=value.wrappable
+        column,
+        value.display,
+        sheet_row,
+        width_pt,
+        measure,
+        wrappable=value.wrappable,
+        truncatable=value.truncatable,
     )
 
 

@@ -139,3 +139,35 @@ def test_non_finite_lengths_are_rejected(value: float) -> None:
     # NaN は自分自身と等しくならず set / dict のキーとして壊れる。無限大も長さではない。
     with pytest.raises(ValueError, match="有限"):
         mm(value)
+
+
+# --- 異常系(単位・型の取り違え) ------------------------------------------
+
+
+def test_unknown_unit_is_rejected() -> None:
+    from schemaxl.core.units import Length
+
+    with pytest.raises(ValueError, match="未知の単位"):
+        Length(10, "cm")
+
+
+@pytest.mark.parametrize(
+    "compare",
+    [
+        lambda a: a < 10,
+        lambda a: a <= 10,
+        lambda a: a > 10,
+        lambda a: a >= 10,
+        lambda a: a + 10,
+    ],
+)
+def test_length_does_not_compare_or_add_with_bare_numbers(compare) -> None:
+    # 単位のない数値との比較・加算は意味を持たないので TypeError(NotImplemented 経由)。
+    with pytest.raises(TypeError):
+        compare(mm(10))
+
+
+def test_all_orderings_use_physical_size_across_units() -> None:
+    assert pt(72) <= mm(26)
+    assert mm(26) > pt(72)
+    assert not mm(10) >= mm(20)

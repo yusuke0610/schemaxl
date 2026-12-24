@@ -1,0 +1,48 @@
+# Changelog
+
+このプロジェクトの主な変更を記録する。形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/)、
+バージョンは [PEP 440](https://peps.python.org/pep-0440/) に従う。
+
+各 PR は `Unreleased` に追記し、リリース時に `v<version>` の見出しへ移す
+(タグ `v<version>` と `schemaxl.__version__` が一致しないとリリースワークフローが止まる)。
+
+## [Unreleased]
+
+### Added
+
+- `schemaxl check`(CLI)と `schemaxl.check`: データなしで、宣言だけから紙に収まらない構成を検出する(#14)
+- overflow 戦略 `Truncate`: 収まる位置で切り詰めて省略記号を付す(#15)
+- `Report.plan`、`Report.render` の `measure` / `backend` / `sheet_name`、`Backend` プロトコル(#12)
+- `Layout.number_format`: Excel の表示書式の指定(#9)
+- CI でカバレッジを計測し、層ごとの閾値(core 95% / backends 85%)を課す
+- CI で sdist / wheel をビルドし `twine check` を通す
+- `v*` タグの push で PyPI へ公開するリリースワークフロー(Trusted Publishing)
+- Dependabot(pip / GitHub Actions)と、`flake.lock` の週次更新ワークフロー
+- PR テンプレートと issue テンプレート(不具合報告 / 機能要望)
+
+### Changed
+
+- 数値・日付・論理値を文字列ではなくモデルの型のまま書き出す。Excel が保てない値(有効桁が 15 桁を
+  超えて下の桁が失われる整数、1900 年より前の日付、Excel の数値の範囲外の数)は文字列で書き、
+  `Truncate` でも切り詰めない。NaN・無限大は `ValueError` にする(#9)
+- 数値・日付が列幅に収まらないときは、`overflow` を宣言していない列でもレイアウト警告にする(#9)
+- dev 依存の ruff / mypy をマイナーバージョンまで固定した(更新は Dependabot の PR 経由)
+- 警告・例外の文面にセルの値を載せず、行・列・フィールド名・超過量で示す(ログへの個人情報の漏れを防ぐ)
+
+### Fixed
+
+- `=` で始まる文字列や `#N/A` が Excel の数式・エラー値として書き出されていたのを、文字列として書く。
+  外部から受け取ったデータが数式として実行されるのを防ぐ(#29)
+- Excel に書けない文字(制御文字など)を含む値・ヘッダ・シート名を、位置と文字の番号を示す `ValueError` に
+  する。これまでは例外の文面に値が出るか、開けないファイルができていた
+- 未対応の `break_inside="auto"` を黙って無視せず `ValueError` にする(#4)
+- ヘッダだけでページに収まらない帳票を `LayoutError` にする
+- 列幅の合計が印字可能幅とちょうど等しいとき、丸め誤差で `LayoutError` になっていたのを直す
+- `Length` の等価比較とハッシュが単位に依存していたのを直し、NaN・無限大を拒否する(#7)
+
+## [0.1.0.dev0]
+
+### Added
+
+- MVP: 単一 `Table` の帳票、overflow 戦略 `Wrap` / `Shrink`、A4 縦・自動改ページ
+  (`break_inside="avoid_row"`)、ヘッダ行の各ページ繰り返し、openpyxl バックエンド

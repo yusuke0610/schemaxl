@@ -89,11 +89,18 @@ class CellValue:
     kind: ValueKind
     number_format: str | None
     display: str
+    # 数値・日付の代わりに書く文字列か。折り返しはできるが、切り詰めると別の番号や日付に見える。
+    stands_for_number: bool = False
 
     @property
     def wrappable(self) -> bool:
         """Excel が折り返せる値か。数値・日付は折り返されず「###」になる。"""
         return self.kind == "text"
+
+    @property
+    def truncatable(self) -> bool:
+        """`Truncate` で切り詰めてよい値か。もともと文字列だった値だけ。"""
+        return self.kind == "text" and not self.stands_for_number
 
 
 def check_number_format(number_format: str) -> None:
@@ -123,7 +130,7 @@ def _format_number(value: float | Decimal, number_format: str) -> str:
     context = Context(prec=len(number.as_tuple().digits) + 400 + decimals, rounding=ROUND_HALF_UP)
     if percent:
         number = number.scaleb(2, context=context)
-    number = number.quantize(Decimal(1).scaleb(-decimals), context=context)
+    number = number.quantize(Decimal(1).scaleb(-decimals, context=context), context=context)
     return f"{number:{grouping}.{decimals}f}" + ("%" if percent else "")
 
 
@@ -152,6 +159,9 @@ def _in_excel_range(value: float | Decimal) -> bool:
 def _general_number(value: float | Decimal) -> str:
     if isinstance(value, float):
         return format(value, f".{_GENERAL_FLOAT_DIGITS}g")
+    if isinstance(value, Decimal) and value == value.to_integral_value():
+        # Decimal("1E+5") も Excel には 100000 と表示される(桁数の多い値はここに来ない)。
+        return str(int(value))
     return str(value)
 
 
@@ -183,7 +193,7 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
         )
     if not _in_excel_range(raw):
         text = float.__repr__(raw) if isinstance(raw, float) else str(Decimal(raw))
-        return CellValue(text, "text", None, text)
+        return CellValue(text, "text", None, text, stands_for_number=True)
     if not isinstance(raw, float):
         if _loses_integer_digits(raw):
             text = (
@@ -191,7 +201,7 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
                 if number_format is not None
                 else format(Decimal(raw), "f")
             )
-            return CellValue(text, "text", None, text)
+            return CellValue(text, "text", None, text, stands_for_number=True)
         if number_format is None and _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS:
             number_format = _plain_format(raw)
     # Excel は 15 桁に丸めた値を表示する。999999999999999.99 は 1 桁増えて表示される。
@@ -211,7 +221,7 @@ def _date_cell(raw: date, kind: Literal["date", "datetime"], fmt: str) -> CellVa
     as_datetime = raw if isinstance(raw, datetime) else datetime.combine(raw, time())
     display = _DATE_FORMATS[fmt](as_datetime)
     if raw.year < _EXCEL_MIN_YEAR or as_datetime > _EXCEL_MAX_DATETIME:
-        return CellValue(display, "text", None, display)
+        return CellValue(display, "text", None, display, stands_for_number=True)
     return CellValue(raw.isoformat(), kind, fmt, display)
 
 

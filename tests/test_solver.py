@@ -835,3 +835,30 @@ def test_a_value_that_cannot_be_written_is_located(width) -> None:
 def test_declared_text_excel_cannot_store_is_rejected(declare) -> None:
     with pytest.raises(ValueError, match=r"U\+000B"):
         declare()
+
+
+def test_a_long_id_written_as_text_is_not_truncated() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        code: Annotated[int, Layout(header="番", width=Auto(max=mm(10)), overflow=Truncate())]
+
+    plan = solve(A4(margin=mm(15)), Table(bind=Row), [{"code": 12345678901234567}])
+    assert plan.cells[-1].value == "12345678901234567"
+    assert [w.kind for w in plan.warnings] == ["overflow"]
+
+
+def test_a_marker_that_does_not_fit_reports_its_own_overage() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        v: Annotated[str, Layout(header="", width=Auto(max=pt(11)), overflow=Truncate("..."))]
+
+    plan = solve(
+        A4(margin=mm(15)),
+        Table(bind=Row),
+        [{"v": "ab"}],
+        measure=lambda text, font_pt: len(text) * font_pt,
+    )
+    overage = {w.kind: w.overage_pt for w in plan.warnings}
+    assert overage == {"overflow": pytest.approx(22), "truncated": pytest.approx(11)}

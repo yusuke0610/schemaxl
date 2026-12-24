@@ -279,3 +279,25 @@ def test_text_excel_cannot_store_is_rejected_without_revealing_it(char, wrap) ->
 @pytest.mark.parametrize("text", ["改行\nあり", "タブ\tあり", "復帰\rあり", "😀", "\x7f"])
 def test_text_excel_can_store_is_kept(text) -> None:
     assert cv(text).value == text
+
+
+def test_display_does_not_depend_on_the_callers_exponent_limits() -> None:
+    with localcontext() as context:
+        context.prec = 2
+        context.Emin = 0
+        assert cv(Decimal("12.34"), "0.00").display == "12.34"
+
+
+@pytest.mark.parametrize(
+    ("raw", "display"),
+    [("1E+5", "100000"), ("-2.5E+3", "-2500"), ("0E+3", "0"), ("1.50", "1.50"), ("0.25", "0.25")],
+)
+def test_decimal_exponents_are_displayed_like_excel(raw, display) -> None:
+    assert cv(Decimal(raw)).display == display
+
+
+@pytest.mark.parametrize("raw", [12345678901234567, date(1899, 12, 31), 1e-320])
+def test_text_standing_for_a_number_or_date_is_not_truncatable(raw) -> None:
+    value = cv(raw)
+    assert (value.kind, value.wrappable, value.truncatable) == ("text", True, False)
+    assert cv("12345678901234567").truncatable
