@@ -11,12 +11,12 @@ from typing import Annotated
 
 import pytest
 from openpyxl import load_workbook
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, create_model
 
 from schemaxl import PlacementPlan
 from schemaxl.core.errors import LayoutError, SchemaxlWarning
 from schemaxl.core.model import A4, Auto, Layout, Report, Table
-from schemaxl.core.overflow import Shrink, Truncate
+from schemaxl.core.overflow import Shrink, Truncate, Wrap
 from schemaxl.core.units import mm
 
 
@@ -267,3 +267,52 @@ def test_overflow_still_blocks_a_strict_render_alongside_truncation(tmp_path) ->
     with pytest.raises(LayoutError, match="収まらない"):
         MixedReport.render([{"note": "あ" * 30, "label": "あ" * 30}], str(path))
     assert not path.exists()
+
+
+# --- 警告・例外の文面にセルの値を載せない ----------------------------------
+
+SECRET = "小麦アレルギーあり重症"
+
+
+def _secret_report(layout: Layout, kind: type = str) -> type[Report]:
+    model = create_model("Row", note=(Annotated[kind, layout], ...))
+
+    class One(Report[model]):  # type: ignore[valid-type]
+        page = A4(margin=mm(15))
+        body = Table()
+
+    return One
+
+
+@pytest.mark.parametrize(
+    ("overflow", "kind", "value"),
+    [
+        (Shrink(min_pt=10), str, SECRET),
+        (Truncate(), str, SECRET),
+        (Truncate(marker="（以下省略）"), str, SECRET),  # marker さえ入らない
+        (Wrap(), int, 123456789),
+    ],
+)
+def test_diagnostics_locate_the_cell_without_revealing_its_value(
+    tmp_path, overflow, kind, value
+) -> None:
+    # 例外や警告はログに残りやすい。帳票の個人情報をそこへ漏らさない。
+    report = _secret_report(Layout(header="備", width=Auto(max=mm(10)), overflow=overflow), kind)
+    rows = [{"note": value}]
+    with pytest.warns(SchemaxlWarning) as caught:
+        report.render(rows, tmp_path / "out.xlsx", strict=False)
+
+    messages = [str(w.message) for w in caught] + [w.message for w in report.plan(rows).warnings]
+    assert not any(str(value)[:3] in message for message in messages)
+    for warning in caught:
+        text = str(warning.message)
+        assert "行 2 / 列 1(note)" in text  # 値の代わりに場所と超過量で特定できる
+        assert "pt 超過" in text
+
+
+def test_layout_error_does_not_reveal_the_cell_value(tmp_path) -> None:
+    report = _secret_report(Layout(header="備", width=Auto(max=mm(10)), overflow=Shrink(min_pt=10)))
+    with pytest.raises(LayoutError) as exc:
+        report.render([{"note": SECRET}], tmp_path / "out.xlsx")
+    assert SECRET[:3] not in str(exc.value)
+    assert "行 2 / 列 1(note)" in str(exc.value)

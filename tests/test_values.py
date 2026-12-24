@@ -57,8 +57,9 @@ def test_datetime_gets_a_default_format_and_iso_encoding() -> None:
 
 
 def test_timezone_aware_datetime_is_rejected() -> None:
-    with pytest.raises(ValueError, match="タイムゾーン"):
+    with pytest.raises(ValueError, match="タイムゾーン") as exc:
         cv(datetime(2026, 9, 3, tzinfo=timezone.utc))
+    assert "2026" not in str(exc.value)  # 値(生年月日等)を文面に載せない
 
 
 def test_none_is_an_empty_cell() -> None:

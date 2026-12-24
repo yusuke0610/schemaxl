@@ -234,7 +234,7 @@ def to_cell_value(
     if isinstance(raw, datetime):
         if raw.tzinfo is not None:
             raise ValueError(
-                f"{field_name}: タイムゾーン付きの datetime は Excel に書けない: {raw!r}"
+                f"{field_name}: タイムゾーン付きの datetime は Excel に書けない"
                 "(naive な datetime へ変換して渡す)"
             )
         fmt = number_format if number_format is not None else DEFAULT_DATETIME_FORMAT
