@@ -149,7 +149,7 @@ def _fit_shrink(
     if needed >= min_pt:
         return FitResult(lines=(text,), font_pt=needed)
     # min_pt でも収まらない → min_pt で確定し、警告を残す(仕様決定2)。
-    warning = f"min_pt={min_pt}pt でも幅 {width_pt:.1f}pt に収まらない: {text!r}"
+    warning = f"min_pt={min_pt}pt でも幅 {width_pt:.1f}pt に収まらない"
     return FitResult(lines=(text,), font_pt=min_pt, warnings=(warning,))
 
 
@@ -222,7 +222,7 @@ def _fit_truncate(
     shown = kept + marker
     warnings: tuple[str, ...] = ()
     if measure(shown, base_font_pt) > width_pt:
-        warnings = (f"省略記号 {marker!r} さえ幅 {width_pt:.1f}pt に収まらない: {text!r}",)
+        warnings = (f"省略記号 {marker!r} さえ幅 {width_pt:.1f}pt に収まらない",)
     return FitResult(lines=(shown,), font_pt=base_font_pt, warnings=warnings, truncated=True)
 
 

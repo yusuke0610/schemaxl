@@ -332,8 +332,7 @@ def _resolve_text(
             unwrappable_warnings = (
                 LayoutWarning(
                     message=(
-                        f"数値・日付は折り返し・切り詰めができず、幅 {width_pt:.1f}pt に"
-                        f"収まらない: {text!r}"
+                        f"数値・日付は折り返し・切り詰めができず、幅 {width_pt:.1f}pt に収まらない"
                     ),
                     kind=WARNING_OVERFLOW,
                     field_name=column.field_name,
@@ -369,7 +368,7 @@ def _resolve_text(
         shown = result.lines[0]
         warnings += (
             LayoutWarning(
-                message=f"幅 {width_pt:.1f}pt に収まらず切り詰めた: {text!r} → {shown!r}",
+                message=f"幅 {width_pt:.1f}pt に収まらず切り詰めた",
                 kind=WARNING_TRUNCATED,
                 field_name=column.field_name,
                 row=sheet_row,

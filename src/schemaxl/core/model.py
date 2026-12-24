@@ -271,13 +271,12 @@ def _report_warnings(layout_warnings: list[LayoutWarning], *, strict: bool) -> N
     if strict and blocking:
         first = blocking[0]
         raise LayoutError(
-            f"レイアウト警告 {len(blocking)} 件。最初の 1 件"
-            f"(行 {first.row} / 列 {first.col}): {first.message}"
+            f"レイアウト警告 {len(blocking)} 件。最初の 1 件 — {first.describe()}"
             " — 警告を許容して書き出すなら strict=False",
             overage_pt=first.overage_pt,
         )
     for layout_warning in layout_warnings:
-        warnings.warn(layout_warning.message, SchemaxlWarning, stacklevel=3)
+        warnings.warn(layout_warning.describe(), SchemaxlWarning, stacklevel=3)
 
 
 # --- 帳票の宣言基底 -------------------------------------------------------

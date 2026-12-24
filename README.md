@@ -69,6 +69,10 @@ AllergyReport.render(rows, "report.xlsx", strict=False)  # 警告を通知して
 - `Truncate` による切り詰め(`kind="truncated"`)だけは、利用者が宣言した結果なので `strict=True` でも
   止めずに `SchemaxlWarning` で通知して書き出す(情報が落ちたことは必ず知らせる)。
 
+警告・例外の文面には**セルの値を載せない**(ログに個人情報が残るのを防ぐため)。シート上の行・列、
+フィールド名、超過量で原因のセルを特定する。なお、Pydantic の検証エラー(`ValidationError`)は既定で
+入力値を含む。隠したい場合は行モデルに `model_config = ConfigDict(hide_input_in_errors=True)` を付ける。
+
 ### 配置計画の取得と拡張点
 
 `render` は「`plan` で配置計画を作り、backend へ渡す」だけの薄い配線になっている。
