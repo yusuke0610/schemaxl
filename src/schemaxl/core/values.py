@@ -45,10 +45,10 @@ _DATE_FORMATS: dict[str, Callable[[datetime], str]] = {
     "yyyy/m/d": lambda d: f"{d.year:04d}/{d.month}/{d.day}",
     "hh:mm": lambda d: f"{d.hour:02d}:{d.minute:02d}",
     "hh:mm:ss": lambda d: f"{d.hour:02d}:{d.minute:02d}:{d.second:02d}",
-    "yyyy-mm-dd hh:mm": lambda d: f"{d:%Y-%m-%d %H:%M}",
-    "yyyy-mm-dd hh:mm:ss": lambda d: f"{d:%Y-%m-%d %H:%M:%S}",
-    "yyyy/mm/dd hh:mm": lambda d: f"{d:%Y/%m/%d %H:%M}",
-    "yyyy/mm/dd hh:mm:ss": lambda d: f"{d:%Y/%m/%d %H:%M:%S}",
+    "yyyy-mm-dd hh:mm": lambda d: f"{d.year:04d}{d:-%m-%d %H:%M}",
+    "yyyy-mm-dd hh:mm:ss": lambda d: f"{d.year:04d}{d:-%m-%d %H:%M:%S}",
+    "yyyy/mm/dd hh:mm": lambda d: f"{d.year:04d}{d:/%m/%d %H:%M}",
+    "yyyy/mm/dd hh:mm:ss": lambda d: f"{d.year:04d}{d:/%m/%d %H:%M:%S}",
 }
 
 # 書式未指定の日付・日時に solver が与える既定の書式。backend の既定に任せない。
@@ -128,6 +128,11 @@ def _to_decimal(value: float | Decimal) -> Decimal:
     return Decimal(float.__repr__(value)) if isinstance(value, float) else Decimal(value)
 
 
+def _round_to_excel_digits(value: float | Decimal) -> Decimal:
+    context = Context(prec=_EXCEL_MAX_DIGITS, rounding=ROUND_HALF_UP)
+    return context.plus(_to_decimal(value))
+
+
 def _is_finite(value: float | Decimal) -> bool:
     # Decimal("1E309") は有限だが、float に直す math.isfinite では無限大と判定される。
     if isinstance(value, Decimal):
@@ -170,8 +175,7 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
         _check_kind(field_name, number_format, date_like=False)
     if not _is_finite(raw):
         raise ValueError(
-            f"{field_name}: NaN・無限大は Excel の数値として書けない: {raw!r}"
-            "(欠損値なら None を渡す)"
+            f"{field_name}: NaN・無限大は Excel の数値として書けない(欠損値なら None を渡す)"
         )
     if not _in_excel_range(raw):
         text = float.__repr__(raw) if isinstance(raw, float) else str(Decimal(raw))
@@ -186,7 +190,12 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
             return CellValue(text, "text", None, text)
         if number_format is None and _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS:
             number_format = _plain_format(raw)
-    display = _format_number(raw, number_format) if number_format else _general_number(raw)
+    # Excel は 15 桁に丸めた値を表示する。999999999999999.99 は 1 桁増えて表示される。
+    display = (
+        _format_number(_round_to_excel_digits(raw), number_format)
+        if number_format
+        else _general_number(raw)
+    )
     if isinstance(raw, Decimal):
         return CellValue(str(raw), "decimal", number_format, display)
     return CellValue(raw, "number", number_format, display)
@@ -234,7 +243,7 @@ def to_cell_value(
     if isinstance(raw, datetime):
         if raw.tzinfo is not None:
             raise ValueError(
-                f"{field_name}: タイムゾーン付きの datetime は Excel に書けない: {raw!r}"
+                f"{field_name}: タイムゾーン付きの datetime は Excel に書けない"
                 "(naive な datetime へ変換して渡す)"
             )
         fmt = number_format if number_format is not None else DEFAULT_DATETIME_FORMAT

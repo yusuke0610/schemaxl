@@ -7,6 +7,7 @@ dynamic version でここを読む)。
 """
 
 from schemaxl.backends.base import Backend
+from schemaxl.core.check import check
 from schemaxl.core.model import (
     A4,
     Auto,
@@ -15,7 +16,7 @@ from schemaxl.core.model import (
     Report,
     Table,
 )
-from schemaxl.core.overflow import Shrink, TextMeasurer, Wrap
+from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
 from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.units import mm, pt
 
@@ -30,7 +31,9 @@ __all__ = [
     "Shrink",
     "Table",
     "TextMeasurer",
+    "Truncate",
     "Wrap",
+    "check",
     "mm",
     "pt",
 ]

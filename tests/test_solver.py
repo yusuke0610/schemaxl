@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from schemaxl.core.errors import LayoutError
 from schemaxl.core.model import A4, Auto, Fill, Layout, Table, Width, normalize_width
-from schemaxl.core.overflow import Shrink, Wrap
+from schemaxl.core.overflow import Shrink, Truncate, Wrap
 from schemaxl.core.units import mm, pt
 
 # --- 決定的な計測器 -------------------------------------------------------
@@ -703,6 +703,57 @@ def test_plan_with_decimal_and_dates_is_json_serializable() -> None:
     assert (cell["value"], cell["value_kind"]) == ("2026-09-03", "date")
 
 
+# --- Truncate(切り詰め) --------------------------------------------------
+
+
+def test_truncated_cells_carry_the_shortened_text_and_a_truncated_warning() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        name: Annotated[str, Layout(header="名", width=Auto(max=mm(10)), overflow=Truncate())]
+
+    width_pt = mm(10).to_pt()  # 28.3pt → 11pt の文字が 2 文字まで
+    plan = solve(PAGE, Table(bind=Row), [Row(name="あいうえお")], measure=char_measure)
+
+    cell = next(c for c in plan.cells if c.row == 2)
+    assert cell.value == "あ…"
+    assert cell.wrap is False
+    assert plan.row_heights[2] == pytest.approx(11.0 * 1.2)  # 1 行のまま
+    [warning] = plan.warnings
+    assert (warning.kind, warning.field_name, warning.row, warning.col) == (
+        "truncated",
+        "name",
+        2,
+        1,
+    )
+    assert warning.overage_pt == pytest.approx(5 * 11.0 - width_pt)
+
+
+def test_truncate_does_not_warn_when_the_text_fits() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        name: Annotated[str, Layout(header="名", width=Auto(max=mm(30)), overflow=Truncate())]
+
+    plan = solve(PAGE, Table(bind=Row), [Row(name="あい")], measure=char_measure)
+    assert plan.warnings == []
+    assert next(c for c in plan.cells if c.row == 2).value == "あい"
+
+
+def test_numbers_in_a_truncate_column_are_never_truncated() -> None:
+    # 切り詰めた数値("12345…")は別の値に見える。切らずに overflow 警告にする。
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        qty: Annotated[int, Layout(header="数", width=Auto(max=mm(10)), overflow=Truncate())]
+
+    plan = solve(PAGE, Table(bind=Row), [Row(qty=123456789012)], measure=char_measure)
+    cell = next(c for c in plan.cells if c.row == 2)
+    assert (cell.value, cell.value_kind) == (123456789012, "number")
+    [warning] = plan.warnings
+    assert (warning.kind, warning.row, warning.col) == ("overflow", 2, 1)
+
+
 # --- ヘルパ ---------------------------------------------------------------
 
 
@@ -739,3 +790,19 @@ def test_a_header_taller_than_the_page_is_a_layout_error(repeat_header, rows) ->
     table = Table(bind=Row, repeat_header=repeat_header)
     with pytest.raises(LayoutError, match="ヘッダ"):
         solve(A4(margin=mm(15)), table, rows)
+
+
+def test_a_number_that_exactly_fits_a_fill_column_does_not_warn() -> None:
+    # 59mm + 121mm = 印字可能幅。換算の丸め誤差だけで「収まらない」と判定しない。
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="a", width=Auto(min=mm(59)))]
+        b: Annotated[int, Layout(header="b", width=Fill)]
+
+    def one_mm_per_char(text: str, font_pt: float) -> float:
+        return len(text) * (72.0 / 25.4) * (font_pt / 11.0)
+
+    rows = [{"a": "", "b": 10**120}]
+    plan = solve(A4(margin=mm(15)), Table(bind=Row), rows, measure=one_mm_per_char)
+    assert plan.warnings == []

@@ -66,6 +66,12 @@ AllergyReport.render(rows, "report.xlsx", strict=False)  # 警告を通知して
 - `strict=True`(既定) … 警告が 1 件でもあれば `LayoutError` を送出し、**ファイルを書き出さない。**
   見切れた帳票が黙って出来上がるのを防ぐ。
 - `strict=False` … `SchemaxlWarning` として通知したうえで書き出す。
+- `Truncate` による切り詰め(`kind="truncated"`)だけは、利用者が宣言した結果なので `strict=True` でも
+  止めずに `SchemaxlWarning` で通知して書き出す(情報が落ちたことは必ず知らせる)。
+
+警告・例外の文面には**セルの値を載せない**(ログに個人情報が残るのを防ぐため)。シート上の行・列、
+フィールド名、超過量で原因のセルを特定する。なお、Pydantic の検証エラー(`ValidationError`)は既定で
+入力値を含む。隠したい場合は行モデルに `model_config = ConfigDict(hide_input_in_errors=True)` を付ける。
 
 ### 配置計画の取得と拡張点
 
@@ -90,6 +96,37 @@ AllergyReport.render(
   未指定なら openpyxl で xlsx を書く(`schemaxl.backends.openpyxl_backend.OpenpyxlBackend`)。
 - `sheet_name` … solver が plan に載せ、backend は写すだけ。Excel の制約
   (31 文字以内、`[]:*?/\` を含まない)に反すると openpyxl バックエンドが `ValueError`。
+
+### レンダリング前の静的検証(`schemaxl check`)
+
+データを一切見ずに、行モデルの宣言だけから「紙に収まらない」構成を検出する。
+`max_length` いっぱいまで最も幅の広い文字で埋めた行や、折り返しの行数が最大になる行など、
+**最悪ケースになりうる行** をすべて実物の solver に通すので、検証とレンダリングの判定は食い違わない
+(独自の `measure` を渡す場合、最も幅の広い文字は代表的な文字の中から選ぶ)。
+
+```bash
+schemaxl check myapp.reports:AllergyReport            # error があれば終了コード 1
+schemaxl check --strict myapp.reports:AllergyReport   # warning も失敗扱い
+schemaxl check --format json myapp.reports:AllergyReport
+```
+
+```python
+from schemaxl import check
+findings = check(AllergyReport)                       # list[LayoutWarning](実行時の警告と同じ型)
+```
+
+| kind | 重さ | 内容 |
+| --- | --- | --- |
+| `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページに収まらない |
+| `overflow` | error | `Shrink` の `min_pt` まで縮めても `max_length` の文字列が収まらない等 |
+| `truncated` | warning | 最悪ケースで `Truncate` の切り詰めが起きる |
+| `unbounded` | warning | `max_length` の無い `str` 列・`list` 列など、表示の長さの上限が分からず検証できない列 |
+| `no_layout` | warning | `Layout` の付いていないフィールド(列にならない) |
+
+error / warning の線引きは `render(strict=True)` が止めるもの・止めないものと同じ。
+終了コードは 0(問題なし)/ 1(error、`--strict` なら warning も)/ 2(対象を import できない等)。
+`date` / `datetime` / `bool` / `Literal` / `Enum` の列は、取りうる値から最悪ケースを作る。
+数値の列は最悪ケースを作らず、警告も出さない(桁数の上限を宣言する手段がまだ無い)。
 
 ## API スケッチ
 
@@ -129,7 +166,9 @@ class AllergyReport(Report[AllergyRow]):
 - **ヘッダ行もデータ行と同じ overflow 戦略を通る。** 列幅が頭打ちになったとき、ヘッダだけ
   1 行固定だと無警告で見切れるため。`Wrap` ならヘッダも折り返してヘッダ行の高さが伸び、
   `repeat_header` はその実高を毎ページ差し引く。
-- `overflow` … 収まらないときの戦略。`Wrap()`(折り返し)/ `Shrink(min_pt=...)`(フォント縮小、下限 pt 指定)。引数なしの戦略は `Wrap` / `Wrap()` どちらでも可(内部でインスタンスに正規化)。
+- `overflow` … 収まらないときの戦略。`Wrap()`(折り返し)/ `Shrink(min_pt=...)`(フォント縮小、下限 pt 指定)/
+  `Truncate(marker="…")`(収まる位置で切り詰めて省略記号を付す。絵文字や結合文字を途中で割らない)。
+  引数なしの戦略は `Wrap` / `Wrap()` どちらでも可(内部でインスタンスに正規化)。
 - **セル値はモデルの型のまま書き出す。** `int` / `float` / `Decimal` は数値、`date` / `datetime` は日付、
   `bool` は論理値として Excel に入る(SUM・並べ替え・フィルタが効く)。`list` は `join`(既定 `"、"`)で結合した文字列。
 - `number_format` … Excel の表示書式。`Layout(header="金額", number_format="#,##0")` のように指定する。
@@ -164,6 +203,7 @@ Pydantic モデル(単一の真実)
 | 単位 | `core/units.py` | `mm`, `pt` などの単位型 |
 | overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
 | 制約解決 | `core/solver.py` | 列幅・行高・改ページの解決(**純粋関数**) |
+| 静的検証 | `core/check.py` | 最悪ケースの行を solver に通す `check`(**純粋関数**)。CLI は `cli.py` |
 | セル値 | `core/values.py` | 値の型の保持と、書式適用後の表示文字列(幅計測の入力) |
 | 配置計画 | `core/plan.py` | 配置計画の中間表現 `PlacementPlan` |
 | バックエンド | `backends/base.py` | `Backend` プロトコル(出力ライブラリ非依存) |
@@ -229,9 +269,10 @@ pip install -e ".[dev]"
 
 ### 将来構想
 
-- [ ] 制約の静的検証(`schemaxl check`): `max_length` と列幅・overflow 戦略を突き合わせ、破綻しうる組み合わせをレンダリング前に検出(#14)
+- [x] 制約の静的検証(`schemaxl check`): `max_length` と列幅・overflow 戦略を突き合わせ、破綻しうる組み合わせをレンダリング前に検出(#14)
 - [ ] `Block` のネスト・複数ブロック配置(Sheet → Block → Item 階層)(#16)
-- [ ] overflow 戦略の追加: `Ellipsis`(省略記号)/ `SplitBlock`(2 ブロック展開)(#15)
+- [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
+- [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
 - [ ] データプロファイリング(実データ / DB スキーマから制約違反を事前検出しレポート)(#18)
 - [ ] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援(#18)
 - [ ] 帳票仕様書(Markdown)の自動生成(#19)
