@@ -790,3 +790,19 @@ def test_a_header_taller_than_the_page_is_a_layout_error(repeat_header, rows) ->
     table = Table(bind=Row, repeat_header=repeat_header)
     with pytest.raises(LayoutError, match="ヘッダ"):
         solve(A4(margin=mm(15)), table, rows)
+
+
+def test_a_number_that_exactly_fits_a_fill_column_does_not_warn() -> None:
+    # 59mm + 121mm = 印字可能幅。換算の丸め誤差だけで「収まらない」と判定しない。
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="a", width=Auto(min=mm(59)))]
+        b: Annotated[int, Layout(header="b", width=Fill)]
+
+    def one_mm_per_char(text: str, font_pt: float) -> float:
+        return len(text) * (72.0 / 25.4) * (font_pt / 11.0)
+
+    rows = [{"a": "", "b": 10**120}]
+    plan = solve(A4(margin=mm(15)), Table(bind=Row), rows, measure=one_mm_per_char)
+    assert plan.warnings == []

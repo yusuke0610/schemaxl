@@ -6,15 +6,19 @@ openpyxl / ファイル I/O なしで検証できる。
 
 from datetime import date, datetime
 from enum import Enum
+from itertools import product
 from typing import Annotated, Literal
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from schemaxl import A4, Auto, Fill, Layout, Report, Shrink, Table, Truncate, Wrap, check, mm
-from schemaxl.core.check import is_error
+from schemaxl.core.check import _most_lines, is_error
 from schemaxl.core.errors import LayoutError
+from schemaxl.core.model import Column
+from schemaxl.core.overflow import default_measure, fit
+from schemaxl.core.units import pt
 
 PAGE = A4(orientation="portrait", margin=mm(15))
 
@@ -277,3 +281,85 @@ def test_max_length_inside_optional_is_found() -> None:
 def test_types_without_a_known_bound_are_reported(kind) -> None:
     # 検証していない列を「問題なし」に見せない。
     assert kinds(_report(Annotated[kind, Layout(header="値")])) == ["unbounded"]
+
+
+# --- 「最悪」を 1 つに決めつけない -----------------------------------------
+
+
+def test_word_breaks_can_need_more_lines_than_solid_text() -> None:
+    # 隙間なく並べた 400 文字は 1 ページに収まるが、空白を含む文章は収まらないことがある。
+    report = _report(
+        Annotated[
+            str,
+            Field(max_length=400),
+            Layout(header="本文", width=Auto(max=pt(110)), overflow=Wrap()),
+        ]
+    )
+    with pytest.raises(LayoutError):
+        report.plan([{"value": ("あ" * 6 + " ") * 57}])
+    assert kinds(report) == ["layout_error"]
+
+
+@pytest.mark.parametrize("half_chars", range(2, 13))
+def test_the_line_count_bound_is_exact(half_chars: int) -> None:
+    # 全角と空白のあらゆる並びを試し、候補が本当に最大の行数を出すことを確かめる。
+    column = Column(0, "a", "a", Auto(), Wrap(), None)
+    width = half_chars * 5.5
+
+    def lines(text: str) -> int:
+        return fit(text, width, Wrap()).line_count
+
+    for length in range(1, 11):
+        solid = "あ" * length
+        candidates = [solid, *_most_lines(column, solid, width, default_measure)]
+        assert all(len(text) == length for text in candidates)
+        most = max(lines("".join(chars)) for chars in product("あ ", repeat=length))
+        assert max(map(lines, candidates)) == most
+
+
+def test_a_fixed_choice_is_not_replaced_by_other_text() -> None:
+    # Literal は値が決まっているので、空白入りの文章を仮定して誤検出しない。
+    choice = Literal["ああああああああああ"]  # type: ignore[valid-type]
+    layout = Layout(header="選", width=Auto(max=pt(33)), overflow=Wrap())
+    report = _report(Annotated[choice, layout])
+    assert kinds(report) == []
+
+
+def test_a_narrower_number_is_not_hidden_by_wider_text() -> None:
+    # 文字列は切り詰められるが、数値は切り詰められず render が失敗する。
+    layout = Layout(header="値", width=Auto(max=pt(20)), overflow=Truncate())
+    assert kinds(_report(Annotated[Literal[1234, "あああ"], layout])) == ["overflow", "truncated"]
+
+
+@pytest.mark.parametrize(("first", "last", "expected"), [(5, 30, ["overflow"]), (30, 5, [])])
+def test_the_last_max_length_wins_like_pydantic(first, last, expected) -> None:
+    layout = Layout(header="名", width=Auto(max=mm(20)), overflow=Shrink(min_pt=8))
+    kind = Annotated[str, Field(max_length=first), Field(max_length=last), layout]
+    assert kinds(_report(kind)) == expected
+
+
+def test_enum_values_are_used_when_the_model_stores_them() -> None:
+    class Choice(Enum):
+        A = "あ" * 30
+
+    class Row(BaseModel):
+        model_config = ConfigDict(use_enum_values=True)
+        value: Annotated[
+            Choice, Layout(header="選", width=Auto(max=pt(60)), overflow=Shrink(min_pt=8))
+        ]
+
+    class Report_(Report[Row]):
+        page = PAGE
+        body = Table()
+
+    assert kinds(Report_) == ["overflow"]
+
+
+@pytest.mark.parametrize("kind", [date, datetime])
+def test_dates_use_the_widest_digit_of_the_measurer(kind) -> None:
+    def wide_eight(text: str, font_pt: float) -> float:
+        return sum(2 if char == "8" else 1 for char in text) * font_pt
+
+    limit = pt(120) if kind is date else pt(230)
+    report = _report(Annotated[kind, Layout(header="日", width=Auto(max=limit), overflow=Wrap())])
+    assert [f.kind for f in check(report, measure=wide_eight)] == ["overflow"]

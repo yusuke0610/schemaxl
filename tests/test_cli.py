@@ -50,6 +50,14 @@ REPORTS = textwrap.dedent(
         page = A4(margin=mm(15))
         body = Table()
 
+    class NoneBody(Report[OkRow]):
+        page = A4(margin=mm(15))
+        body = None
+
+    class NonePage(Report[OkRow]):
+        page = None
+        body = Table()
+
     NOT_A_REPORT = 1
     """
 )
@@ -104,6 +112,8 @@ def test_json_output(module, capsys) -> None:
         "{module}:NOT_A_REPORT",
         "{module}:NoBody",
         "{module}:NoRowModel",
+        "{module}:NoneBody",
+        "{module}:NonePage",
     ],
 )
 def test_bad_targets_exit_two(module, capsys, target: str) -> None:
@@ -126,3 +136,16 @@ def test_command_is_required() -> None:
     with pytest.raises(SystemExit) as exc:
         main([])
     assert exc.value.code == 2
+
+
+def test_output_printed_by_the_target_module_does_not_break_json(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    name = f"noisy_{uuid.uuid4().hex}"
+    (tmp_path / f"{name}.py").write_text("print('loading')\n" + REPORTS, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    assert main(["check", "--format", "json", f"{name}:Ok"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["findings"] == []
+    assert "loading" in captured.err
