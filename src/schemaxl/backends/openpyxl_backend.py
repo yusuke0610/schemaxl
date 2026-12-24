@@ -19,6 +19,7 @@ from openpyxl.worksheet.pagebreak import Break
 from schemaxl.backends.base import StrPath
 from schemaxl.core.plan import CellPlacement, CellRange, PageSetup, PlacementPlan
 from schemaxl.core.units import pt_to_excel_margin
+from schemaxl.core.values import check_text
 
 # 用紙の呼称 → OOXML の paperSize コード。Excel 固有の符号化であって
 # レイアウト判断ではないため、backend 側に置く。
@@ -26,7 +27,7 @@ PAPER_SIZE_CODES = {"A4": 9}
 
 # Excel のシート名の制約。Excel 固有の決まりなので backend 側で検査する。
 MAX_SHEET_NAME_LENGTH = 31
-_FORBIDDEN_SHEET_NAME_CHARS = frozenset("[]:*?/\\")
+_FORBIDDEN_SHEET_NAME_CHARS = frozenset("[]:*?/\\\t\n\r")
 
 
 def _check_sheet_name(name: str) -> None:
@@ -36,6 +37,7 @@ def _check_sheet_name(name: str) -> None:
     forbidden = sorted(set(name) & _FORBIDDEN_SHEET_NAME_CHARS)
     if forbidden:
         raise ValueError(f"シート名に使えない文字 {''.join(forbidden)!r} を含む: {name!r}")
+    check_text(name, "シート名")
     if name.startswith("'") or name.endswith("'"):
         raise ValueError(f"シート名の先頭・末尾にアポストロフィは使えない: {name!r}")
     if name.lower() == "history":

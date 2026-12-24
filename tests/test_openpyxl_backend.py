@@ -256,3 +256,9 @@ def test_formula_like_text_stays_text_when_edited_in_excel(tmp_path, text, quote
     path = tmp_path / "report.xlsx"
     write_xlsx(PlacementPlan(cells=[CellPlacement(row=1, col=1, value=text)]), path)
     assert bool(load_workbook(path).active["A1"].quotePrefix) is quoted
+
+
+@pytest.mark.parametrize("name", ["Report\x00", "a\x0bb", "a\nb", "a\tb", "a\uffff"])
+def test_sheet_names_with_control_characters_are_refused(tmp_path, name) -> None:
+    with pytest.raises(ValueError, match="シート名"):
+        write_xlsx(replace(_fixed_plan(), sheet_name=name), tmp_path / "out.xlsx")
