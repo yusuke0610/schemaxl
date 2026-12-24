@@ -262,3 +262,27 @@ def test_formula_like_text_stays_text_when_edited_in_excel(tmp_path, text, quote
 def test_sheet_names_with_control_characters_are_refused(tmp_path, name) -> None:
     with pytest.raises(ValueError, match="シート名"):
         write_xlsx(replace(_fixed_plan(), sheet_name=name), tmp_path / "out.xlsx")
+
+
+@pytest.mark.parametrize("name", ["山田/花子", "山田\t花子", "山田花子'", "山田花子" * 8])
+def test_sheet_name_errors_do_not_leak_the_name(tmp_path, name) -> None:
+    with pytest.raises(ValueError, match="シート名") as error:
+        write_xlsx(replace(_fixed_plan(), sheet_name=name), tmp_path / "out.xlsx")
+    assert "山田" not in str(error.value)
+
+
+@pytest.mark.parametrize("char", ["\x01", "\ud800", "\uffff"])
+def test_unstorable_text_in_a_hand_built_plan_is_refused_by_position(tmp_path, char) -> None:
+    # Report を通さず PlacementPlan を直接組み立てた場合も、値を文面に出さずに止める。
+    path = tmp_path / "out.xlsx"
+    plan = PlacementPlan(cells=[CellPlacement(row=2, col=3, value=f"秘密{char}")])
+    with pytest.raises(ValueError, match=r"セル C2: .*3 文字目") as error:
+        write_xlsx(plan, path)
+    assert "秘密" not in str(error.value)
+    assert not path.exists()
+
+
+def test_empty_text_is_written_as_text_but_reads_back_as_none(tmp_path) -> None:
+    path = tmp_path / "out.xlsx"
+    write_xlsx(PlacementPlan(cells=[CellPlacement(row=1, col=1, value="")]), path)
+    assert load_workbook(path).active["A1"].value is None

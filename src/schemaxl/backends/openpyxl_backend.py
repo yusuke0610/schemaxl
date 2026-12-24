@@ -31,17 +31,20 @@ _FORBIDDEN_SHEET_NAME_CHARS = frozenset("[]:*?/\\\t\n\r")
 
 
 def _check_sheet_name(name: str) -> None:
-    """Excel がシート名として受け付けない名前を ValueError にする。"""
+    """Excel がシート名として受け付けない名前を ValueError にする。
+
+    シート名にはクラス名や氏名が入りうるので、文面に名前そのものは載せない。
+    """
     if not name or len(name) > MAX_SHEET_NAME_LENGTH:
-        raise ValueError(f"シート名は 1〜{MAX_SHEET_NAME_LENGTH} 文字: {name!r}({len(name)} 文字)")
-    forbidden = sorted(set(name) & _FORBIDDEN_SHEET_NAME_CHARS)
-    if forbidden:
-        raise ValueError(f"シート名に使えない文字 {''.join(forbidden)!r} を含む: {name!r}")
+        raise ValueError(f"シート名は 1〜{MAX_SHEET_NAME_LENGTH} 文字({len(name)} 文字だった)")
+    for position, char in enumerate(name, start=1):
+        if char in _FORBIDDEN_SHEET_NAME_CHARS:
+            raise ValueError(f"シート名に使えない文字 {char!r} を {position} 文字目に含む")
     check_text(name, "シート名")
     if name.startswith("'") or name.endswith("'"):
-        raise ValueError(f"シート名の先頭・末尾にアポストロフィは使えない: {name!r}")
+        raise ValueError("シート名の先頭・末尾にアポストロフィは使えない")
     if name.lower() == "history":
-        raise ValueError(f"シート名 {name!r} は Excel の予約語")
+        raise ValueError("シート名 History は Excel の予約語")
 
 
 def _apply_page_setup(worksheet: Any, page: PageSetup) -> None:
@@ -120,7 +123,11 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
         _apply_page_setup(worksheet, plan.page)
 
     for cell in plan.cells:
-        target = worksheet.cell(row=cell.row, column=cell.col, value=_decode_value(cell))
+        value = _decode_value(cell)
+        if isinstance(value, str):
+            # solver も検査するが、plan は直接組み立てられるので、書く直前にも確かめる。
+            check_text(value, f"セル {get_column_letter(cell.col)}{cell.row}")
+        target = worksheet.cell(row=cell.row, column=cell.col, value=value)
         _keep_as_text(target)
         if cell.number_format is not None:
             target.number_format = cell.number_format
