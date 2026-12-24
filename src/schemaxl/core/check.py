@@ -20,11 +20,13 @@ from __future__ import annotations
 import types
 import typing
 from collections.abc import Callable, Iterable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Any, Literal, get_args, get_origin
+from typing import Annotated, Any, Literal, get_args, get_origin
+
+from pydantic import TypeAdapter
 
 from schemaxl.core.errors import (
     WARNING_LAYOUT_ERROR,
@@ -40,17 +42,18 @@ from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, Wrap, default_
 # 静的検証が CI を落とすべき問題とみなす種別。
 ERROR_KINDS = frozenset({WARNING_LAYOUT_ERROR, WARNING_OVERFLOW})
 
-# 最悪ケースの文字の候補。計測器ごとに最も幅の広いものを使う(既定の計測器では全角)。
-_WIDE_CHAR_CANDIDATES = ("あ", "漢", "Ｗ", "W", "M", "@", "%", "—", "😀")
+# 最悪ケースの文字の候補。フィールドが受け付けるもののうち、計測器で最も幅の広いものを使う
+# (既定の計測器では全角)。後半は pattern で文字種を絞ったフィールドのための狭い文字と、
+# 大文字化で 3 文字に増える合字。
+_CHAR_CANDIDATES = (
+    *("あ", "漢", "ア", "Ｗ", "W", "M", "@", "%", "—", "😀"),
+    *("w", "m", "8", "0", "ﬃ"),
+)
 
 
 def is_error(finding: LayoutWarning) -> bool:
     """CI を落とすべき問題か(レイアウトが解けない・意図せず見切れる)。"""
     return finding.kind in ERROR_KINDS
-
-
-def _widest_char(measure: TextMeasurer) -> str:
-    return max(_WIDE_CHAR_CANDIDATES, key=lambda ch: measure(ch, DEFAULT_FONT_PT))
 
 
 def _unwrap(annotation: Any) -> tuple[Any, list[Any]]:
@@ -104,6 +107,55 @@ def _max_length(metadata: Iterable[Any]) -> int | None:
     return effective
 
 
+@dataclass(frozen=True)
+class _FreeText:
+    """`max_length` のある str 列の最悪ケース: `char` を `bound` 文字並べた文字列。
+
+    `accept` は、行モデルと同じ検証・変換(pattern、大文字化など)を通した後の値を返す。
+    受け付けない値なら None。`longest` は `char * bound` を通した後の値。
+    """
+
+    char: str
+    bound: int
+    longest: Any
+    accept: Callable[[str], Any]
+
+
+def _acceptor(model: type[Any], name: str) -> Callable[[str], Any]:
+    """フィールドの型注釈に書かれた検証・変換を、値 1 つに適用する関数を返す。"""
+    field_info = _field_info(model, name)
+    annotation: Any = Annotated[(field_info.annotation, *field_info.metadata)]
+    adapter: TypeAdapter[Any] = TypeAdapter(annotation, config=model.model_config)
+
+    def accept(text: str) -> Any:
+        try:
+            return adapter.validate_python(text)
+        except Exception:  # noqa: BLE001
+            # 利用者の検証関数は何を送出するか分からない。どの例外でも「使えない値」とみなす。
+            return None
+
+    return accept
+
+
+def _free_text(model: type[Any], column: Column, measure: TextMeasurer) -> _FreeText | None:
+    """str 列の最悪ケース。上限が無い、または制約を満たす文字列を作れなければ None。"""
+    annotation, metadata = _annotation(model, column)
+    bound = _max_length(metadata) if annotation is str else None
+    if bound is None:
+        return None
+    accept = _acceptor(model, column.field_name)
+    accepted = [
+        _FreeText(char, bound, longest, accept)
+        for char in _CHAR_CANDIDATES
+        if (longest := accept(char * bound)) is not None
+    ]
+    return max(
+        accepted,
+        key=lambda free: measure(_display(column, free.longest), DEFAULT_FONT_PT),
+        default=None,
+    )
+
+
 def _widest_datetime(display: Callable[[datetime], str], measure: TextMeasurer) -> datetime:
     """表示が最も広くなる日時。数字ごとに幅が違う計測器でも、最も広い数字を選ぶ。"""
 
@@ -121,12 +173,12 @@ def _widest_datetime(display: Callable[[datetime], str], measure: TextMeasurer) 
 
 
 def _worst_case_candidates(
-    column: Column, annotation: Any, metadata: list[Any], measure: TextMeasurer
+    column: Column, model: type[Any], annotation: Any, measure: TextMeasurer
 ) -> list[Any]:
     """最悪ケースになりうる値の候補。上限が分からない型は空。"""
     if annotation is str:
-        bound = _max_length(metadata)
-        return [] if bound is None else [_widest_char(measure) * bound]
+        free = _free_text(model, column, measure)
+        return [] if free is None else [free.longest]
     if get_origin(annotation) is Literal:
         return list(get_args(annotation))
     if isinstance(annotation, type):
@@ -147,25 +199,31 @@ def _display(column: Column, value: Any) -> str:
     return cell_value(column, {column.field_name: value}).display
 
 
-def _most_lines(column: Column, longest: str, width_pt: float, measure: TextMeasurer) -> list[str]:
-    """`longest` と同じ文字数で、折り返しの行数が最大になる文字列の候補。
+def _most_lines(
+    column: Column, free: _FreeText, width_pt: float, measure: TextMeasurer
+) -> list[str]:
+    """`max_length` いっぱいの文字数で、折り返しの行数が最大になる文字列の候補。
 
     同じ文字を隙間なく並べても行数は最大にならない。1 行に k 文字入る幅では、k + 1 文字の
     単語は「k 文字の行」と「1 文字の行」に割れ、次の単語は後者の行に入れない。空白を含めて
     k + 2 文字で 2 行を使うので、k >= 3 なら隙間なく並べるより行数が増える。
     先頭に 1 文字の単語を置くと端数でさらに 1 行増えることがあるので、両方を候補にする。
     """
-    if not isinstance(column.overflow, Wrap) or not longest:
+    if not isinstance(column.overflow, Wrap) or not free.longest:
         return []
-    char = longest[0]
-    per_line = len(fit(longest, width_pt, column.overflow, measure=measure).lines[0])
-    word = char * (per_line + 1) + " "
-    repeated = word * (len(longest) // len(word) + 1)
-    return [text[: len(longest)] for text in (repeated, f"{char} {repeated}")]
+    shown = _display(column, free.longest)
+    # 大文字化などで文字数が増える場合は、変換前の文字数に直して数える。
+    growth = max(1, len(shown) // free.bound)
+    per_line = len(fit(shown, width_pt, column.overflow, measure=measure).lines[0]) // growth
+    word = free.char * (per_line + 1) + " "
+    repeated = word * (free.bound // len(word) + 1)
+    return [text[: free.bound] for text in (repeated, f"{free.char} {repeated}")]
 
 
-def _unbounded_reason(annotation: Any) -> str | None:
+def _unbounded_reason(annotation: Any, metadata: list[Any]) -> str | None:
     """最悪ケースを作れない理由。数値は対象外と明記しているので警告しない(None)。"""
+    if annotation is str and _max_length(metadata) is not None:
+        return "pattern 等の制約を満たす最長の文字列を作れず、収まるかを静的に検証できない"
     if annotation is str:
         return (
             "max_length が無い str 列は上限が無く、収まるかを静的に検証できない"
@@ -184,7 +242,7 @@ def _worst_case_values(
 ) -> tuple[list[Any], LayoutWarning | None]:
     """列の最悪ケースになりうる値の候補と、検証できない場合の警告を返す。
 
-    - `str` で `max_length` あり → 最も幅の広い文字 × max_length
+    - `str` で `max_length` あり → フィールドが受け付ける最も幅の広い文字 × max_length
     - `date` / `datetime` → 表示が最も広くなる日時
     - `bool` / `Literal` / `Enum` → 取りうる値すべて。表示が狭い値のほうが問題になることも
       ある(`Truncate` 列の数値は切り詰められない)ので、ここでは絞り込まない
@@ -195,7 +253,7 @@ def _worst_case_values(
     """
     annotation, metadata = _annotation(model, column)
     try:
-        candidates = _worst_case_candidates(column, annotation, metadata, measure)
+        candidates = _worst_case_candidates(column, model, annotation, measure)
         if getattr(model, "model_config", {}).get("use_enum_values"):
             candidates = [c.value if isinstance(c, Enum) else c for c in candidates]
         for candidate in candidates:
@@ -206,7 +264,7 @@ def _worst_case_values(
     if candidates:
         return candidates, None
 
-    reason = _unbounded_reason(annotation)
+    reason = _unbounded_reason(annotation, metadata)
     if reason is None:
         return [], None
     return [], _column_finding(column, WARNING_UNBOUNDED, f"{column.field_name}: {reason}")
@@ -242,6 +300,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
 
     独自の `measure` を渡す場合、「最も幅の広い文字」は代表的な全角・半角・絵文字の中から
     選ぶ。それらより広く測る文字があると、その文字だけで埋めた値までは保証しない。
+    型注釈の制約(`pattern` 等)や変換は考慮するが、`@field_validator` は考慮しない。
     """
     # solver は model に依存するので、循環 import 回避で遅延 import する。
     from schemaxl.core.solver import resolve_column_widths, solve
@@ -263,10 +322,12 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
         # 折り返しの行数が最大になる文字列は列幅しだいなので、先に列幅を決めてから作る。
         widths = resolve_column_widths(table, _rows(candidates), report.page, measure=measure)
         for column in columns:
-            values = candidates[column.field_name]
             # 自由に文字を選べる str 列だけ。Literal / Enum は取りうる値が決まっている。
-            if values and _annotation(model, column)[0] is str:
-                values.extend(_most_lines(column, values[0], widths[column.index], measure))
+            free = _free_text(model, column, measure)
+            if free is not None:
+                texts = _most_lines(column, free, widths[column.index], measure)
+                accepted = [value for value in map(free.accept, texts) if value is not None]
+                candidates[column.field_name].extend(accepted)
         plan = solve(report.page, table, _rows(candidates), measure=measure)
     except LayoutError as error:
         # 合成した行の番号はデータの行番号と紛らわしいので、文面に出さない。

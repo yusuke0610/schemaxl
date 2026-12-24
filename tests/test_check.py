@@ -11,10 +11,10 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, create_model
 
 from schemaxl import A4, Auto, Fill, Layout, Report, Shrink, Table, Truncate, Wrap, check, mm
-from schemaxl.core.check import _most_lines, is_error
+from schemaxl.core.check import _FreeText, _most_lines, is_error
 from schemaxl.core.errors import LayoutError
 from schemaxl.core.model import Column
 from schemaxl.core.overflow import default_measure, fit
@@ -311,7 +311,8 @@ def test_the_line_count_bound_is_exact(half_chars: int) -> None:
 
     for length in range(1, 11):
         solid = "あ" * length
-        candidates = [solid, *_most_lines(column, solid, width, default_measure)]
+        free = _FreeText("あ", length, solid, str)
+        candidates = [solid, *_most_lines(column, free, width, default_measure)]
         assert all(len(text) == length for text in candidates)
         most = max(lines("".join(chars)) for chars in product("あ ", repeat=length))
         assert max(map(lines, candidates)) == most
@@ -363,3 +364,57 @@ def test_dates_use_the_widest_digit_of_the_measurer(kind) -> None:
     limit = pt(120) if kind is date else pt(230)
     report = _report(Annotated[kind, Layout(header="日", width=Auto(max=limit), overflow=Wrap())])
     assert [f.kind for f in check(report, measure=wide_eight)] == ["overflow"]
+
+
+# --- フィールドが受け付ける値だけで判定する --------------------------------
+
+NARROW = Layout(header="値", width=Auto(max=pt(50)), overflow=Shrink(min_pt=8))
+
+
+def test_text_the_pattern_rejects_is_not_assumed() -> None:
+    # 半角英字 10 文字は縮小すれば収まる。全角 10 文字は収まらないが、pattern が拒否する。
+    assert kinds(_report(Annotated[str, Field(max_length=10, pattern="^[A-Z]+$"), NARROW])) == []
+    assert kinds(_report(Annotated[str, Field(max_length=10), NARROW])) == ["overflow"]
+    assert kinds(_report(Annotated[str, Field(max_length=20, pattern="^[0-9]+$"), NARROW])) == [
+        "overflow"
+    ]
+
+
+def _lookup(value: str) -> str:
+    return {"A": "a"}[value]  # 知らない値では KeyError(ValidationError にならない)
+
+
+@pytest.mark.parametrize(
+    "constraint", [Field(pattern=r"^[0-9]{3}-[0-9]{4}$"), AfterValidator(_lookup)]
+)
+def test_a_constraint_no_sample_satisfies_is_reported_as_unverified(constraint) -> None:
+    report = _report(Annotated[str, Field(max_length=8), constraint, NARROW])
+    (finding,) = check(report)
+    assert finding.kind == "unbounded"
+    assert "pattern" in finding.message
+
+
+def test_text_that_grows_when_uppercased_is_considered() -> None:
+    # 合字 "ﬃ" は大文字化で "FFI" になり、max_length を超えて伸びる。
+    class Row(BaseModel):
+        model_config = ConfigDict(str_to_upper=True)
+        value: Annotated[
+            str,
+            Field(max_length=10),
+            Layout(header="値", width=Auto(max=pt(100)), overflow=Shrink(min_pt=8)),
+        ]
+
+    class Report_(Report[Row]):
+        page = PAGE
+        body = Table()
+
+    assert kinds(Report_) == ["overflow"]
+    assert [w.kind for w in Report_.plan([{"value": "ﬃ" * 10}]).warnings] == ["overflow"]
+
+
+def test_a_pattern_without_spaces_does_not_assume_word_breaks() -> None:
+    layout = Layout(header="本文", width=Auto(max=pt(110)), overflow=Wrap())
+    assert kinds(_report(Annotated[str, Field(max_length=400, pattern="^[ぁ-ん]+$"), layout])) == []
+    assert kinds(_report(Annotated[str, Field(max_length=400, pattern="^[ぁ-ん ]+$"), layout])) == [
+        "layout_error"
+    ]

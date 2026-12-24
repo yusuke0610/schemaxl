@@ -265,3 +265,25 @@ def test_non_finite_error_does_not_contain_the_value() -> None:
     with pytest.raises(ValueError, match="NaN・無限大") as exc:
         cv(Decimal("NaN123"))
     assert "123" not in str(exc.value)
+
+
+def test_display_does_not_depend_on_the_callers_exponent_limits() -> None:
+    with localcontext() as context:
+        context.prec = 2
+        context.Emin = 0
+        assert cv(Decimal("12.34"), "0.00").display == "12.34"
+
+
+@pytest.mark.parametrize(
+    ("raw", "display"),
+    [("1E+5", "100000"), ("-2.5E+3", "-2500"), ("0E+3", "0"), ("1.50", "1.50"), ("0.25", "0.25")],
+)
+def test_decimal_exponents_are_displayed_like_excel(raw, display) -> None:
+    assert cv(Decimal(raw)).display == display
+
+
+@pytest.mark.parametrize("raw", [12345678901234567, date(1899, 12, 31), 1e-320])
+def test_text_standing_for_a_number_or_date_is_not_truncatable(raw) -> None:
+    value = cv(raw)
+    assert (value.kind, value.wrappable, value.truncatable) == ("text", True, False)
+    assert cv("12345678901234567").truncatable
