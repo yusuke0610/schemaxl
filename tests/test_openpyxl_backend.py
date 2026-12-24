@@ -218,3 +218,17 @@ def test_typed_values_and_number_formats_are_read_back(tmp_path) -> None:
     assert ok.value is True
     assert empty.value is None
     assert date(2026, 9, 3) == served_on.value.date()
+
+
+@pytest.mark.parametrize("name", ["'Report", "Report'", "History", "history"])
+def test_remaining_excel_invalid_sheet_names_are_rejected(tmp_path, name) -> None:
+    path = tmp_path / "report.xlsx"
+    with pytest.raises(ValueError, match="シート名"):
+        write_xlsx(replace(_fixed_plan(), sheet_name=name), str(path))
+    assert not path.exists()
+
+
+def test_interior_apostrophe_in_a_sheet_name_is_allowed(tmp_path) -> None:
+    path = tmp_path / "report.xlsx"
+    write_xlsx(replace(_fixed_plan(), sheet_name="O'Brien"), str(path))
+    assert load_workbook(str(path)).sheetnames == ["O'Brien"]

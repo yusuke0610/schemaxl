@@ -36,6 +36,10 @@ def _check_sheet_name(name: str) -> None:
     forbidden = sorted(set(name) & _FORBIDDEN_SHEET_NAME_CHARS)
     if forbidden:
         raise ValueError(f"シート名に使えない文字 {''.join(forbidden)!r} を含む: {name!r}")
+    if name.startswith("'") or name.endswith("'"):
+        raise ValueError(f"シート名の先頭・末尾にアポストロフィは使えない: {name!r}")
+    if name.lower() == "history":
+        raise ValueError(f"シート名 {name!r} は Excel の予約語")
 
 
 def _apply_page_setup(worksheet: Any, page: PageSetup) -> None:

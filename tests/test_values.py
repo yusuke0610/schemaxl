@@ -8,7 +8,7 @@
 # Excel の日時はタイムゾーンを持たないので、テストでも naive な datetime を使う
 # (fromisoformat で組み立てる)。
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 
@@ -207,3 +207,42 @@ def test_dates_before_1900_are_written_as_text(raw, number_format, text) -> None
 
 def test_first_excel_date_stays_a_date() -> None:
     assert cv(date(1900, 1, 1)).kind == "date"
+
+
+@pytest.mark.parametrize(
+    ("raw", "text"),
+    [
+        (Decimal("1E+309"), "1E+309"),  # float に直すと無限大になるが、有限の値
+        (Decimal("1E-400"), "1E-400"),  # 数値で書くと 0 に化ける
+        (10**400, "1" + "0" * 400),  # 末尾の 0 を除くと 1 桁だが、範囲を超える
+        (1e308, "1e+308"),
+    ],
+)
+def test_finite_numbers_outside_the_excel_range_are_written_as_text(raw, text) -> None:
+    value = cv(raw)
+    assert (value.value, value.kind, value.display) == (text, "text", text)
+
+
+def test_small_numbers_within_the_excel_range_stay_numeric() -> None:
+    assert cv(Decimal("1E-300")).kind == "decimal"
+    assert cv(Decimal(0)).kind == "decimal"
+    assert cv(0.0).kind == "number"
+
+
+def test_the_last_moment_excel_can_hold() -> None:
+    # 9999-12-31 の最後の 1 秒の端数は、丸めで Excel の上限(9999 年)を超える。
+    assert cv(datetime.fromisoformat("9999-12-31T23:59:59")).kind == "datetime"
+    value = cv(datetime.fromisoformat("9999-12-31T23:59:59.999999"))
+    assert (value.value, value.kind) == ("9999-12-31 23:59:59", "text")
+
+
+def test_percent_display_does_not_depend_on_the_decimal_context() -> None:
+    with localcontext() as context:
+        context.prec = 6
+        assert cv(Decimal("1234.567"), "0.00%").display == "123456.70%"
+
+
+def test_display_rounds_half_up_like_excel() -> None:
+    # 2 進の誤差で 9.99 に丸めると、Excel の表示(10.00)より 1 文字短く見積もる。
+    assert cv(9.995, "0.00").display == "10.00"
+    assert cv(Decimal("0.125"), "0.00").display == "0.13"

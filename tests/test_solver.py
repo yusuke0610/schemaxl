@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from schemaxl.core.errors import LayoutError
 from schemaxl.core.model import A4, Auto, Fill, Layout, Table, Width, normalize_width
 from schemaxl.core.overflow import Shrink, Truncate, Wrap
-from schemaxl.core.units import mm
+from schemaxl.core.units import mm, pt
 
 # --- 決定的な計測器 -------------------------------------------------------
 
@@ -761,3 +761,32 @@ def resolve(table, rows, *, measure):
     from schemaxl.core.solver import resolve_column_widths
 
     return resolve_column_widths(table, rows, PAGE, measure=measure)
+
+
+# --- 丸め誤差とヘッダの高さ -----------------------------------------------
+
+
+def test_fill_minimums_that_exactly_fill_the_page_are_accepted() -> None:
+    # 13mm + 147mm = 160mm = 印字可能幅。pt へ直すと 1e-13 ほど超えるが、収まっている。
+    from schemaxl.core.solver import resolve_column_widths
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="a", width=Fill(min=mm(13)))]
+        b: Annotated[str, Layout(header="b", width=Fill(min=mm(147)))]
+
+    widths = resolve_column_widths(Table(bind=Row), [], A4(margin=mm(25)))
+    assert widths[0] == pytest.approx(mm(13).to_pt())
+    assert widths[1] == pytest.approx(mm(147).to_pt())
+
+
+@pytest.mark.parametrize("repeat_header", [True, False])
+@pytest.mark.parametrize("rows", [[], [{"a": "x"}]])
+def test_a_header_taller_than_the_page_is_a_layout_error(repeat_header, rows) -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="あ" * 100, width=Auto(min=pt(11)), overflow=Wrap())]
+
+    table = Table(bind=Row, repeat_header=repeat_header)
+    with pytest.raises(LayoutError, match="ヘッダ"):
+        solve(A4(margin=mm(15)), table, rows)
