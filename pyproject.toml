@@ -34,7 +34,8 @@ schemaxl = "schemaxl.cli:main"
 # 実フォントの文字幅で測る FontMetricsMeasurer 用。
 fonts = ["fonttools>=4.40"]
 # PDF を書き出す PdfBackend 用。
-pdf = ["reportlab>=4.0"]
+# 4.0.0 は pycairo に依存し、入れるのに C ライブラリの cairo が要る。
+pdf = ["reportlab>=4.0.4"]
 # lint / 型検査ツールはマイナーまで固定する。新しいルールが入るたびにコード変更なしで
 # CI が落ちるのを防ぐため(ruff 0.16 の RUF022 で実際に起きた)。更新は Dependabot の
 # PR で行い、その PR 上で CI を通してから取り込む。
@@ -42,7 +43,7 @@ dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "fonttools>=4.40",
-    "reportlab>=4.0",
+    "reportlab>=4.0.4",
     # 書き出した PDF をテストで読み戻す。
     "pypdf>=5.0",
     "ruff==0.17.*",
