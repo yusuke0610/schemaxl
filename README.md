@@ -92,6 +92,7 @@ AllergyReport.render(
 ```
 
 - `measure` … 列幅・折り返し・縮小の判定に使う文字幅計測器。未指定なら東アジア文字幅による近似。
+  セルの左右の余白は solver が見込むので、計測器は文字の幅だけを返せばよい。
 - `backend` … `write(plan, path) -> None` を持つ任意のオブジェクト(`schemaxl.Backend`)。
   未指定なら openpyxl で xlsx を書く(`schemaxl.backends.openpyxl_backend.OpenpyxlBackend`)。
 - `sheet_name` … solver が plan に載せ、backend は写すだけ。Excel の制約

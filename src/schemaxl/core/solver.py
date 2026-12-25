@@ -30,7 +30,13 @@ from schemaxl.core.overflow import (
 )
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
 from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_table_style
-from schemaxl.core.units import mm, pt_to_excel_column_width, pt_to_excel_row_height
+from schemaxl.core.units import (
+    column_to_content_width,
+    content_to_column_width,
+    mm,
+    pt_to_excel_column_width,
+    pt_to_excel_row_height,
+)
 from schemaxl.core.values import CellValue
 
 # A4 の物理寸法(mm)と呼称。
@@ -41,9 +47,9 @@ A4_PAPER_NAME = "A4"
 # 行高 = 行内の行数 × フォント pt × この係数(行間)。
 LINE_HEIGHT_FACTOR = 1.2
 
-# 列の既定の最小幅。基準フォントの全角 1 文字ぶん。これを下回ると折り返しが
+# 列の既定の最小幅。基準フォントの全角 1 文字が入る幅。これを下回ると折り返しが
 # 1 文字ずつに退化し、帳票として読めなくなる。
-MIN_COLUMN_WIDTH_PT = DEFAULT_FONT_PT
+MIN_COLUMN_WIDTH_PT = content_to_column_width(DEFAULT_FONT_PT)
 
 # mm → pt の換算で生じる丸め誤差の許容量。ちょうど収まる構成を「超過」と判定しない。
 _TOLERANCE_PT = 1e-6
@@ -134,13 +140,21 @@ def _cell_value(column: Column, row: Any, row_index: int) -> CellValue:
         raise ValueError(f"{place}: {error}") from error
 
 
+def usable_width_pt(column_width_pt: float) -> float:
+    """列幅のうち、文字が収まるかの判定に使う幅 pt(セルの余白を除く)。
+
+    内容ぴったりに決めた列が、換算の丸め誤差で「収まらない」にならないよう許容量を足す。
+    """
+    return column_to_content_width(column_width_pt) + _TOLERANCE_PT
+
+
 def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) -> float:
-    """列の内容(ヘッダ + 全行)を 1 行で描いたときの最大幅 pt。
+    """列の内容(ヘッダ + 全行)を 1 行で描くのに要る列幅 pt(セルの余白を含む)。
 
     値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
     """
     texts = [column.header, *(_cell_value(column, row, n).display for n, row in enumerate(rows))]
-    return max((measure(text, DEFAULT_FONT_PT) for text in texts), default=0.0)
+    return content_to_column_width(max(measure(text, DEFAULT_FONT_PT) for text in texts))
 
 
 def resolve_column_widths(
@@ -151,6 +165,8 @@ def resolve_column_widths(
     measure: TextMeasurer = default_measure,
 ) -> dict[int, float]:
     """各列の幅を pt で決定する(Auto / Fill と min 下限を解決)。
+
+    幅はセルの余白を含む列全体の幅。文字を置ける幅は `usable_width_pt` で求める。
 
     - Auto:  max(min, min(内容幅, 上限))。上限は `_auto_cap_pt` が決める。
     - Fill:  まず各列へ下限(`Fill.min`、未指定なら `MIN_COLUMN_WIDTH_PT`)を配り、
@@ -320,7 +336,7 @@ def _resolve_text(
     column: Column,
     text: str,
     sheet_row: int,
-    width_pt: float,
+    column_width_pt: float,
     measure: TextMeasurer,
     *,
     wrappable: bool = True,
@@ -337,6 +353,7 @@ def _resolve_text(
     overflow 未宣言の列(狭い Fill 列など)でも、値がまるごと読めなくなるので同じく警告する。
     `truncatable=False` は、桁を守るため文字列で書く長い ID なども含む(折り返しはできる)。
     """
+    width_pt = usable_width_pt(column_width_pt)
     if (not wrappable and (column.overflow is None or isinstance(column.overflow, Wrap))) or (
         not truncatable and isinstance(column.overflow, Truncate)
     ):
@@ -402,14 +419,18 @@ def _resolve_text(
 
 
 def _resolved_cell(
-    column: Column, value: CellValue, sheet_row: int, width_pt: float, measure: TextMeasurer
+    column: Column,
+    value: CellValue,
+    sheet_row: int,
+    column_width_pt: float,
+    measure: TextMeasurer,
 ) -> _ResolvedCell:
     """データセル 1 つを列幅に収めた結果を返す。表示文字列(書式適用後)で判定する。"""
     return _resolve_text(
         column,
         value.display,
         sheet_row,
-        width_pt,
+        column_width_pt,
         measure,
         wrappable=value.wrappable,
         truncatable=value.truncatable,

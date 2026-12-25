@@ -12,7 +12,10 @@ import math
 import pytest
 
 from schemaxl.core.units import (
+    CELL_PADDING_PT,
     PT_PER_COLUMN_WIDTH_UNIT,
+    column_to_content_width,
+    content_to_column_width,
     mm,
     pt,
     pt_to_excel_column_width,
@@ -55,6 +58,17 @@ def test_column_width_uses_the_shared_conversion_constant() -> None:
 def test_column_width_conversion_constant_is_defined_once_and_positive() -> None:
     # マジックナンバー禁止。係数は 1 箇所の定数として存在し、正の値。
     assert PT_PER_COLUMN_WIDTH_UNIT > 0
+
+
+def test_content_width_is_the_narrowest_rendering_minus_the_padding() -> None:
+    # 10 単位の列は画面で 70px。左右の余白と枠線の 5px を除いた 65px に文字を置ける。
+    column_pt = 10 * PT_PER_COLUMN_WIDTH_UNIT
+    assert column_to_content_width(column_pt) == pytest.approx(65 * 72 / 96)
+    assert content_to_column_width(65 * 72 / 96) == pytest.approx(column_pt)
+
+
+def test_a_column_narrower_than_the_padding_has_no_room_for_text() -> None:
+    assert column_to_content_width(CELL_PADDING_PT / 2) == 0.0
 
 
 # --- 値域 ----------------------------------------------------------------

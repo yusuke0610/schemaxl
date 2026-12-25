@@ -18,13 +18,22 @@ PT_PER_INCH = 72.0
 MM_PER_INCH = 25.4
 PT_PER_MM = PT_PER_INCH / MM_PER_INCH
 
-# Excel の列幅は「標準フォントの文字数」で表される特殊な単位。
-# 目安として 1 文字ぶんの幅 ≒ 96dpi で 7 デバイス px。
-# 96dpi 上の 7px を pt へ直すと 7 * 72/96 = 5.25 pt。
-# 実フォント計測に踏み込まず、この近似係数を単位変換の一次情報として一元管理する。
-_DEVICE_DPI = 96.0
-_PX_PER_COLUMN_WIDTH_UNIT = 7.0
-PT_PER_COLUMN_WIDTH_UNIT = _PX_PER_COLUMN_WIDTH_UNIT * PT_PER_INCH / _DEVICE_DPI  # = 5.25
+# Excel の列幅は「標準フォント(Calibri 11pt)の数字の文字数」で表される特殊な単位。
+# 1 単位が実際に何 pt になるかは描く先で変わる:
+# - 画面(96dpi)では整数 px に丸められて 7px = 5.25pt。
+# - 紙・PDF では丸めが無くなり、数字の本来の幅(1038/2048 em)の 5.575pt まで広がる
+#   (LibreOffice の実測は 5.55pt)。
+# 用紙に収まるかは広いほうで見積もる。狭いほうで見積もると、合計が印字幅ちょうどの表の
+# 右端の列が別のページへ押し出される。
+_PT_PER_PX = PT_PER_INCH / 96.0
+_STANDARD_DIGIT_WIDTH_PT = 11.0 * 1038 / 2048
+PT_PER_COLUMN_WIDTH_UNIT = _STANDARD_DIGIT_WIDTH_PT  # ≒ 5.575
+
+# 逆に、文字が列に収まるかは狭いほう(画面)で見積もる。
+_NARROWEST_COLUMN_RATIO = 7 * _PT_PER_PX / PT_PER_COLUMN_WIDTH_UNIT  # ≒ 0.94
+
+# 列幅のうち文字を置けない部分。左右の余白 2px ずつ + 枠線 1px(ECMA-376 18.3.1.13)。
+CELL_PADDING_PT = 5 * _PT_PER_PX  # = 3.75
 
 _UNIT_TO_PT = {"mm": PT_PER_MM, "pt": 1.0}
 
@@ -126,3 +135,13 @@ def pt_to_excel_column_width(value_pt: float) -> float:
 def pt_to_excel_margin(value_pt: float) -> float:
     """pt を Excel のページ余白単位(インチ)へ変換する。"""
     return value_pt / PT_PER_INCH
+
+
+def column_to_content_width(width_pt: float) -> float:
+    """列幅のうち、文字を置ける幅 pt を返す(列が最も狭く描かれる場合の値)。"""
+    return max(0.0, width_pt * _NARROWEST_COLUMN_RATIO - CELL_PADDING_PT)
+
+
+def content_to_column_width(content_pt: float) -> float:
+    """幅 content_pt の文字を置くのに要る列幅 pt を返す(`column_to_content_width` の逆)。"""
+    return (content_pt + CELL_PADDING_PT) / _NARROWEST_COLUMN_RATIO

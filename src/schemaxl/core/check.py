@@ -305,7 +305,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     型注釈の制約(`pattern` 等)や変換は考慮するが、`@field_validator` は考慮しない。
     """
     # solver は model に依存するので、循環 import 回避で遅延 import する。
-    from schemaxl.core.solver import resolve_column_widths, solve
+    from schemaxl.core.solver import resolve_column_widths, solve, usable_width_pt
 
     measure = measure if measure is not None else default_measure
     model = report._row_model()
@@ -327,7 +327,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
             # 自由に文字を選べる str 列だけ。Literal / Enum は取りうる値が決まっている。
             free = _free_text(model, column, measure)
             if free is not None:
-                texts = _most_lines(column, free, widths[column.index], measure)
+                texts = _most_lines(column, free, usable_width_pt(widths[column.index]), measure)
                 accepted = [value for value in map(free.accept, texts) if value is not None]
                 candidates[column.field_name].extend(accepted)
         plan = solve(report.page, table, _rows(candidates), measure=measure)
