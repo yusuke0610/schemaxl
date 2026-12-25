@@ -7,6 +7,7 @@ dynamic version でここを読む)。
 """
 
 from schemaxl.backends.base import Backend
+from schemaxl.backends.pdf_backend import PdfBackend
 from schemaxl.core.block import KeyValue, Spacer, Text
 from schemaxl.core.check import check
 from schemaxl.core.docs import docs
@@ -38,6 +39,7 @@ __all__ = [
     "Letter",
     "Margin",
     "Page",
+    "PdfBackend",
     "PlacementPlan",
     "Report",
     "Shrink",

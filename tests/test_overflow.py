@@ -17,6 +17,7 @@ from schemaxl.core.overflow import (
     Shrink,
     Truncate,
     Wrap,
+    default_measure,
     fit,
     graphemes,
     normalize,
@@ -137,9 +138,35 @@ def test_fit_result_is_frozen() -> None:
 # --- 既定計測器(注入しない場合)-----------------------------------------
 
 
-def test_default_measure_treats_fullwidth_as_wider_than_halfwidth() -> None:
-    from schemaxl.core.overflow import default_measure
+@pytest.mark.parametrize("width_pt", [11.0, 18.0, 25.0])
+def test_wrap_does_not_separate_a_combining_mark_from_its_base(width_pt: float) -> None:
+    text = "か\u3099は\u309a" * 3
+    result = fit(text, width_pt, Wrap)
+    assert "".join(result.lines) == text
+    assert not result.warnings
+    assert all(line[0] in "かは" for line in result.lines)
+    assert default_measure(text, 11) == default_measure("がぱ" * 3, 11)
 
+
+def test_wrap_keeps_a_combining_mark_that_the_measurer_gives_a_width() -> None:
+    result = fit("か\u3099" * 2, 33.0, Wrap, measure=lambda text, font_pt: len(text) * font_pt)
+    assert result.lines == ("か\u3099", "か\u3099")
+
+
+def test_wrap_keeps_a_combining_mark_even_when_the_base_does_not_fit() -> None:
+    result = fit("か\u3099か\u3099", 10.0, Wrap)
+    assert result.lines == ("か\u3099", "か\u3099")
+    assert result.warnings
+
+
+def test_wrap_splits_a_joined_emoji_wider_than_the_column() -> None:
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    result = fit(family, 17.0, Wrap)
+    assert "".join(result.lines) == family
+    assert not result.warnings
+
+
+def test_default_measure_treats_fullwidth_as_wider_than_halfwidth() -> None:
     # 全角は半角より広い。等幅英字 2 文字より全角 1 文字が広い、という直観。
     assert default_measure("あ", 10) > default_measure("a", 10)
     assert default_measure("ab", 10) == pytest.approx(default_measure("あ", 10))

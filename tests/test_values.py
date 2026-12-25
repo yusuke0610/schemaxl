@@ -305,6 +305,25 @@ def test_decimals_are_displayed_like_excel(raw, display) -> None:
     assert cv(Decimal(raw)).display == display
 
 
+@pytest.mark.parametrize(
+    ("raw", "display", "number_format"),
+    [
+        ("1234567890.12", "1234567890.12", "0.00"),
+        ("-99999999999.99", "-99999999999.99", "0.00"),
+        ("0.123456789012", "0.123456789012", "0.000000000000"),
+        ("0.0000123456789012", "0.0000123456789012", "0." + "0" * 16),
+        ("1.23456789012E-25", "1.2345678901e-25", None),  # 小数 30 桁に入らない
+        ("123456789.12", "123456789.12", None),  # 標準表示の 11 桁に入る
+        ("12345678901.23456789", "12345678901", None),  # 15 桁でも表しきれない
+    ],
+)
+def test_decimals_keep_digits_that_the_general_format_would_round(
+    raw, display, number_format
+) -> None:
+    value = cv(Decimal(raw))
+    assert (value.value, value.display, value.number_format) == (raw, display, number_format)
+
+
 @pytest.mark.parametrize("raw", [12345678901234567, date(1899, 12, 31), 1e-320])
 def test_text_standing_for_a_number_or_date_is_not_truncatable(raw) -> None:
     value = cv(raw)

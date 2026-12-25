@@ -10,7 +10,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from schemaxl.core.errors import LayoutWarning
-from schemaxl.core.style import DEFAULT_VALIGN, BorderStyle, HorizontalAlign, VerticalAlign
+from schemaxl.core.style import (
+    DEFAULT_LINE_HEIGHT,
+    DEFAULT_VALIGN,
+    BorderStyle,
+    HorizontalAlign,
+    VerticalAlign,
+)
 from schemaxl.core.values import PlanValue, ValueKind
 
 
@@ -40,6 +46,10 @@ class CellPlacement:
     border: BorderStyle | None = None
     # フォント名。None なら出力先の標準フォント。
     font_name: str | None = None
+    # 折り返しと表示書式を適用した後の、描く文字の行。None なら value をそのまま 1 行で描く。
+    # 自分で折り返したり数値を書式化したりしない出力先(PDF など)は、これを描く。
+    # solver は、この行数で行の高さを決めている。
+    lines: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -117,3 +127,5 @@ class PlacementPlan:
     sheet_name: str | None = None
     # 繰り返す行の始まり。表の前にブロックがあると 1 行目ではない。
     header_first_row: int = 1
+    # 1 行の高さ(フォントサイズに対する比)。`CellPlacement.lines` の行送りに使う。
+    line_height: float = DEFAULT_LINE_HEIGHT

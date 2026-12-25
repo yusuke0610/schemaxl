@@ -68,6 +68,9 @@ _GENERAL_FLOAT_DIGITS = 11
 # (17 桁の ID が別の番号になる)。
 _EXCEL_MAX_DIGITS = 15
 
+# 表示書式に書ける小数の桁数の上限。
+_EXCEL_MAX_DECIMALS = 30
+
 # 「標準」表示は整数部が 11 桁を超えると指数表記(4.90123E+12)に切り替わる。
 _GENERAL_MAX_INTEGER_DIGITS = 11
 
@@ -180,8 +183,19 @@ def _plain_format(value: int | Decimal) -> str:
     """指数表記にさせない書式("0" / "0.00")。小数は有効 15 桁に収まる分だけ表示する。"""
     exponent = value.as_tuple().exponent if isinstance(value, Decimal) else 0
     decimals = -exponent if isinstance(exponent, int) else 0
-    decimals = max(0, min(decimals, _EXCEL_MAX_DIGITS - _integer_digits(value)))
+    # 有効桁は、0 でない最初の桁から数える(0.00001234 の先頭の 0 は数えない)。
+    first_digit = Decimal(value).adjusted() + 1
+    decimals = max(0, min(decimals, _EXCEL_MAX_DIGITS - first_digit, _EXCEL_MAX_DECIMALS))
     return "0." + "0" * decimals if decimals else "0"
+
+
+def _general_drops_digits(value: int | Decimal) -> bool:
+    """正確に表示できる値なのに、「標準」表示だと下の桁が丸められるか(1234567890.12 など)。
+
+    1 / 3 のように 15 桁でも表しきれない値は、どのみち丸めるので「標準」表示のままにする。
+    """
+    plain = _format_number(_round_to_excel_digits(value), _plain_format(value))
+    return Decimal(plain) == value != Decimal(_general_number(value))
 
 
 def _number_cell(raw: float | Decimal, number_format: str | None, field_name: str) -> CellValue:
@@ -203,7 +217,9 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
                 else format(Decimal(raw), "f")
             )
             return CellValue(text, "text", None, text, stands_for_number=True)
-        if number_format is None and _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS:
+        if number_format is None and (
+            _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS or _general_drops_digits(raw)
+        ):
             number_format = _plain_format(raw)
     # Excel は 15 桁に丸めた値を表示する。999999999999999.99 は 1 桁増えて表示される。
     display = (

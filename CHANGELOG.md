@@ -23,6 +23,9 @@
 - レイアウト警告 `narrow_margin`: 余白が 5mm より狭い、またはヘッダ / フッタの文字が用紙の端から 5mm 以内に
   あると、`render` と `schemaxl check` で知らせる。`render(strict=True)` でも止めないが、
   `schemaxl check --strict` は終了コード 1 になる(`margin` を省いた帳票も対象)
+- `PdfBackend`: Excel を通さずに PDF を直接書き出すバックエンド(`pip install "schemaxl[pdf]"`)。渡した
+  TrueType フォントを埋め込む(#17)
+- `CellPlacement.lines`(折り返しと表示書式を適用した後の、描く文字の行)と `PlacementPlan.line_height`(#17)
 - `FontMetricsMeasurer`: フォントファイルの文字幅で測る計測器(`pip install "schemaxl[fonts]"`)(#13)
 - `Table(font=...)`: 表全体のフォント名の指定(#13)
 - `Table(line_height=...)`: 1 行の高さ(フォントサイズに対する比)の指定
@@ -50,6 +53,10 @@
 - `overflow` を宣言していない `Fill` 列で、文字(ヘッダと `total_label` を含む)が列幅に収まらないときも
   レイアウト警告にする。これまでは見切れたまま黙って書き出していた。`render(strict=True)`(既定)では
   `LayoutError` になるので、列に `Wrap` / `Shrink` / `Truncate` を付けるか、`strict=False` で書き出す
+- 書式の無い `Decimal` で、Excel の標準表示だと下の桁が丸められる値(1234567890.12 など)に、桁を残す
+  書式を付ける。見た目が変わり、列が少し広がる。`float` は標準表示(有効 11 桁)のまま(#17)
+- 既定の計測器が、直前の文字に重なる結合文字(分かれた濁点など)の幅を数えないようにした。`Wrap` の
+  折り返しも、その途中では分けない(#17)
 - 数値・日付が列幅に収まらないときは、`overflow` を宣言していない列でもレイアウト警告にする(#9)
 - dev 依存の ruff / mypy をマイナーバージョンまで固定した(更新は Dependabot の PR 経由)
 - 警告・例外の文面にセルの値を載せず、行・列・フィールド名・超過量で示す(ログへの個人情報の漏れを防ぐ)

@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 from dataclasses import MISSING, asdict, fields, replace
 from datetime import date
 from decimal import Decimal
@@ -94,7 +95,13 @@ def _assert_fits(plan: PlacementPlan, line_height: float = Table().line_height) 
         if cell.wrap and isinstance(cell.value, str):
             covered = range(cell.col, cell.col + cell.col_span)
             widths = [plan.column_widths[col] for col in covered]
-            lines = _fewest_lines(cell.value, column_to_content_width(*widths), cell.font_pt)
+            width_pt = column_to_content_width(*widths)
+            lines = _fewest_lines(cell.value, width_pt, cell.font_pt)
+            # 計画に載せた行は、行の高さを決めた行数と同じで、文字を落とさない。
+            drawn = cell.lines if cell.lines is not None else (cell.value,)
+            assert lines <= len(drawn)
+            assert len(drawn) * cell.font_pt * line_height <= plan.row_heights[cell.row] + 0.01
+            assert re.sub(r"\s", "", "".join(drawn)) == re.sub(r"\s", "", cell.value)
         assert lines * cell.font_pt * line_height <= plan.row_heights[cell.row] + 0.01
 
 
@@ -290,6 +297,7 @@ def test_the_omitted_defaults_do_not_change() -> None:
             "print_area": None,
             "sheet_name": None,
             "header_first_row": 1,
+            "line_height": 15 / 11,
         },
         {
             "row_span": 1,
@@ -305,6 +313,7 @@ def test_the_omitted_defaults_do_not_change() -> None:
             "background": None,
             "border": None,
             "font_name": None,
+            "lines": None,
         },
         {"header_margin_pt": 0.0, "footer_margin_pt": 0.0, "header": None, "footer": None},
         {"field_name": None, "row": None, "col": None, "overage_pt": None},
