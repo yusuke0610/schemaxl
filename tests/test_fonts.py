@@ -5,6 +5,7 @@
 
 import builtins
 import warnings
+from pathlib import Path
 
 import pytest
 from fontTools.fontBuilder import FontBuilder
@@ -88,6 +89,44 @@ def test_a_font_without_a_unicode_table_is_rejected(tmp_path) -> None:
     font.save(path)
     with pytest.raises(ValueError, match="文字表"):
         FontMetricsMeasurer(path)
+
+
+def _drop_table(font: TTFont) -> None:
+    del font["hmtx"]
+
+
+def _drop_glyph_metrics(font: TTFont) -> None:
+    # 文字表が、存在しないグリフ(番号 9999)を指す。
+    for table in font["cmap"].tables:
+        table.cmap = {ord("a"): "glyph09999"}
+
+
+def _zero_units_per_em(font: TTFont) -> None:
+    font["head"].unitsPerEm = 0
+
+
+@pytest.mark.parametrize("damage", [_drop_table, _drop_glyph_metrics, _zero_units_per_em])
+def test_a_damaged_font_is_rejected_with_its_path(tmp_path, damage) -> None:
+    font = TTFont(_build(tmp_path / "ok.ttf", {"a": 400}))
+    damage(font)
+    font.save(tmp_path / "damaged.ttf")
+    with pytest.raises(ValueError, match=r"damaged\.ttf"):
+        FontMetricsMeasurer(tmp_path / "damaged.ttf")
+
+
+@pytest.mark.parametrize("size", [0, 3, 20, 200, 300])
+def test_a_truncated_font_is_rejected_with_its_path(tmp_path, size) -> None:
+    whole = Path(_build(tmp_path / "ok.ttf", {"a": 400})).read_bytes()
+    assert size < len(whole)
+    (tmp_path / "cut.ttf").write_bytes(whole[:size])
+    with pytest.raises(ValueError, match=r"cut\.ttf"):
+        FontMetricsMeasurer(tmp_path / "cut.ttf")
+
+
+def test_a_path_that_cannot_be_opened_keeps_its_own_error(tmp_path) -> None:
+    # 中身ではなく開けないことが原因なので、ValueError にはしない。
+    with pytest.raises(OSError):
+        FontMetricsMeasurer(tmp_path)
 
 
 def test_at_least_one_font_is_required() -> None:

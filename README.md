@@ -134,6 +134,9 @@ from schemaxl import check
 findings = check(AllergyReport)                       # list[LayoutWarning](実行時の警告と同じ型)
 ```
 
+CLI は既定の近似で文字幅を測る。`render` に `measure=` を渡す帳票では、CLI が合格しても `render` で
+収まらないことがあるので、Python から同じ計測器を渡して検証する(`check(AllergyReport, measure=measure)`)。
+
 | kind | 重さ | 内容 |
 | --- | --- | --- |
 | `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページに収まらない |

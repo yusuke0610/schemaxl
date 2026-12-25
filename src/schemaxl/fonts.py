@@ -24,7 +24,7 @@ FontSource = StrPath | tuple[StrPath, int]
 def _read_advances(path: StrPath, number: int) -> dict[int, float]:
     """フォントファイルから、文字コード → 送り幅(em)の表を読む。"""
     try:
-        from fontTools.ttLib import TTFont, TTLibError
+        from fontTools.ttLib import TTFont
     except ImportError as error:
         raise ImportError(
             'FontMetricsMeasurer には fontTools が要る: pip install "schemaxl[fonts]"'
@@ -32,13 +32,23 @@ def _read_advances(path: StrPath, number: int) -> dict[int, float]:
     try:
         with TTFont(path, fontNumber=number, lazy=True) as font:
             cmap: Mapping[int, str] | None = font.getBestCmap()
-            if cmap is None:
-                raise ValueError(f"Unicode の文字表を持たないフォント: {os.fspath(path)}")
             units_per_em: int = font["head"].unitsPerEm
             metrics = font["hmtx"].metrics
-            return {code: metrics[glyph][0] / units_per_em for code, glyph in cmap.items()}
-    except TTLibError as error:
-        raise ValueError(f"フォントとして読めない: {os.fspath(path)}({error})") from error
+            advances = {
+                code: metrics[glyph][0] / units_per_em for code, glyph in (cmap or {}).items()
+            }
+    except (OSError, ImportError):
+        # ファイルが無い・権限が無い・展開用のライブラリが無いなど、フォントの中身以外の原因。
+        raise
+    except Exception as error:
+        # 壊れ方によって fontTools は TTLibError 以外(struct.error / AssertionError /
+        # KeyError 等)も送出する。
+        raise ValueError(
+            f"フォントとして読めない: {os.fspath(path)}({type(error).__name__}: {error})"
+        ) from error
+    if cmap is None:
+        raise ValueError(f"Unicode の文字表を持たないフォント: {os.fspath(path)}")
+    return advances
 
 
 class FontMetricsMeasurer:

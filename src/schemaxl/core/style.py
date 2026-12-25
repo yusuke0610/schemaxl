@@ -66,14 +66,19 @@ class HeaderStyle:
             raise ValueError(f"background は '#RRGGBB' で指定する: {self.background!r}")
 
 
+def check_font_name(font: Any) -> None:
+    """フォント名を検査する。"""
+    if not isinstance(font, str):
+        raise TypeError(f"font はフォント名の文字列で指定する: {font!r}")
+    if not 1 <= len(font) <= MAX_FONT_NAME_LENGTH:
+        raise ValueError(f"font は 1〜{MAX_FONT_NAME_LENGTH} 文字のフォント名で指定する")
+    check_text(font, "font")
+
+
 def check_table_style(header_style: Any, border: Any, font: Any) -> None:
     """表全体の書式の指定を検査する。None は「指定なし」。"""
     if header_style is not None and not isinstance(header_style, HeaderStyle):
         raise TypeError(f"header_style は HeaderStyle で指定する: {header_style!r}")
     _check_choice(border, get_args(BorderStyle), "border")
     if font is not None:
-        if not isinstance(font, str):
-            raise TypeError(f"font はフォント名の文字列で指定する: {font!r}")
-        if not 1 <= len(font) <= MAX_FONT_NAME_LENGTH:
-            raise ValueError(f"font は 1〜{MAX_FONT_NAME_LENGTH} 文字のフォント名で指定する")
-        check_text(font, "font")
+        check_font_name(font)

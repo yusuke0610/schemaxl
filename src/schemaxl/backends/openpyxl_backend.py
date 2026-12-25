@@ -19,6 +19,7 @@ from openpyxl.worksheet.pagebreak import Break
 
 from schemaxl.backends.base import StrPath
 from schemaxl.core.plan import CellPlacement, CellRange, PageSetup, PlacementPlan
+from schemaxl.core.style import check_font_name
 from schemaxl.core.units import pt_to_excel_margin
 from schemaxl.core.values import check_text
 
@@ -106,6 +107,8 @@ def _apply_style(target: Any, cell: CellPlacement) -> None:
         if cell.font_pt is not None:
             font.size = cell.font_pt
         if cell.font_name is not None:
+            # 書けない文字があっても openpyxl は保存でき、開けないファイルになる。
+            check_font_name(cell.font_name)
             font.name = cell.font_name
             # 標準フォントの属性を残すと、Excel は名前よりテーマのフォントを優先する。
             font.scheme = font.family = font.charset = None

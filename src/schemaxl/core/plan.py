@@ -29,8 +29,6 @@ class CellPlacement:
     # Excel の表示書式。None なら backend は書式に触れない。
     number_format: str | None = None
     font_pt: float | None = None
-    # フォント名。None なら出力先の標準フォント。
-    font_name: str | None = None
     wrap: bool = False
     bold: bool = False
     # 横位置。None なら出力先の既定(Excel では文字は左、数値・日付は右)。
@@ -40,6 +38,8 @@ class CellPlacement:
     background: str | None = None
     # セルの四辺に引く線種。None なら引かない。
     border: BorderStyle | None = None
+    # フォント名。None なら出力先の標準フォント。
+    font_name: str | None = None
 
 
 @dataclass(frozen=True)
