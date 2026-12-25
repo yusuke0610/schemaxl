@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 開発コマンド
 
 Nix + direnv 前提の環境。`.envrc` で `use flake` しているため、`direnv allow` 済みなら
-devShell の Python(pydantic / openpyxl / pytest / pytest-cov / mypy / ruff 入り)が自動で有効になる。
+devShell の Python(pydantic / openpyxl / fonttools / pytest / pytest-cov / mypy / ruff 入り)が自動で有効になる。
 direnv を使わない場合は `nix develop` に入るか、`pip install -e ".[dev]"` する。
 
 ```bash

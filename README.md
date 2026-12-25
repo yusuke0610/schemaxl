@@ -266,7 +266,7 @@ schemaxl/
 ├── .gitignore
 ├── src/
 │   └── schemaxl/
-│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, FontMetricsMeasurer, A4, Auto, Fill, Wrap, Shrink, mm, pt)
 │       ├── fonts.py                # 実フォントの幅で測る FontMetricsMeasurer(optional extra)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
@@ -318,7 +318,8 @@ pip install -e ".[dev]"
 ### 将来構想
 
 - [x] 制約の静的検証(`schemaxl check`): `max_length` と列幅・overflow 戦略を突き合わせ、破綻しうる組み合わせをレンダリング前に検出(#14)
-- [x] 書式の宣言: 配置・太字・背景色・罫線(#10)
+- [x] 書式の宣言: 配置・太字・背景色・罫線(#10)・フォント名(#13)
+- [x] 実フォントによる文字幅の計測: `FontMetricsMeasurer`(#13)
 - [ ] `Block` のネスト・複数ブロック配置(Sheet → Block → Item 階層)(#16)
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
