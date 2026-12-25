@@ -3,6 +3,7 @@
 PlacementPlan を受け取り、openpyxl で .xlsx を書き出す。
 ここが唯一の副作用境界であり、レイアウト判断は一切行わない
 (用紙・余白・幅・高さ・改ページはすべて solver が決定済みの前提)。
+pt で書かれた長さを Excel の単位へ変換するのは、ここの仕事。
 """
 
 from __future__ import annotations
@@ -22,7 +23,11 @@ from schemaxl.backends.base import StrPath
 from schemaxl.core.page import parse_page_text
 from schemaxl.core.plan import CellPlacement, CellRange, PageSetup, PlacementPlan
 from schemaxl.core.style import check_font_name
-from schemaxl.core.units import pt_to_excel_margin
+from schemaxl.core.units import (
+    pt_to_excel_column_width,
+    pt_to_excel_margin,
+    pt_to_excel_row_height,
+)
 from schemaxl.core.values import check_text
 
 # 用紙の呼称 → OOXML の paperSize コード。Excel 固有の符号化であって
@@ -171,7 +176,7 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
 
     - sheet_name を反映(Excel のシート名制約に反すれば ValueError)
     - page(用紙・向き・余白)/ print_area を反映
-    - column_widths / row_heights を反映
+    - column_widths / row_heights を Excel の単位へ変換して反映
     - CellPlacement を書き込み(値の型・表示書式・結合セル・フォント・配置・背景色・罫線を適用)
     - page_breaks / 印刷タイトル行(repeat_header)を反映
     """
@@ -205,10 +210,10 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
             )
 
     for col, width in plan.column_widths.items():
-        worksheet.column_dimensions[get_column_letter(col)].width = width
+        worksheet.column_dimensions[get_column_letter(col)].width = pt_to_excel_column_width(width)
 
     for row, height in plan.row_heights.items():
-        worksheet.row_dimensions[row].height = height
+        worksheet.row_dimensions[row].height = pt_to_excel_row_height(height)
 
     # PageBreak.before_row は「その行の直前で改ページ」。openpyxl の Break(id=N) は
     # 「行 N の直後で改ページ」なので id = before_row - 1。

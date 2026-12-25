@@ -6,7 +6,7 @@ PlacementPlan を構築する。**副作用を持たない純粋関数群**と�
 この純粋性が本ライブラリの核。ファイル I/O なしで単体テスト可能
 (tests/test_solver.py, tests/test_overflow.py を参照)。
 
-内部計算はすべて **pt** で行い、Excel の単位へは plan 組み立て時(`solve`)に変換する。
+内部計算はすべて **pt** で行い、plan にも pt で載せる。Excel の単位への変換は backend が行う。
 文字幅計測は `measure`(実フォント非依存の注入点)を通す。
 """
 
@@ -54,8 +54,6 @@ from schemaxl.core.units import (
     MAX_ROW_HEIGHT_PT,
     column_to_content_width,
     content_to_column_width,
-    pt_to_excel_column_width,
-    pt_to_excel_row_height,
 )
 from schemaxl.core.values import CellValue
 
@@ -827,7 +825,7 @@ def solve(
 
     列幅・行高・改ページを解決し、シート座標(1 始まり)へ写して PlacementPlan を組み立てる。
     シートには、表の前のブロック・ヘッダ・データ・合計行・表の後のブロックの順に積む。
-    幅は Excel 列幅単位、高さは pt へ変換して載せる。`info` は `KeyValue` に書く値。
+    幅も高さも pt で載せる(Excel の単位への変換は backend が行う)。`info` は `KeyValue` に書く値。
     `sheet_name` はそのまま plan に載せる(backend が自分で決めないように)。
     """
     body = body if isinstance(body, Body) else parse_body(body)
@@ -915,20 +913,17 @@ def solve(
         page=_page_setup(page, len(breaks) + 1, measure),
         sheet_name=sheet_name,
         page_breaks=[PageBreak(before_row=first_data_row + n) for n in breaks],
-        column_widths={
-            column.index + 1: pt_to_excel_column_width(width)
-            for column, width in zip(columns, widths)
-        },
+        column_widths={column.index + 1: width for column, width in zip(columns, widths)},
     )
     sheet = [*before, header, *below]
     for sheet_row, placed in enumerate(sheet, start=1):
         plan.cells.extend(placed.cells)
         plan.warnings.extend(placed.warnings)
-        plan.row_heights[sheet_row] = pt_to_excel_row_height(placed.height_pt)
+        plan.row_heights[sheet_row] = placed.height_pt
 
     last_col = max((cell.col + cell.col_span - 1 for cell in plan.cells), default=0)
     if last_col > len(columns):
-        plan.column_widths[last_col] = pt_to_excel_column_width(block_widths.spare_pt)
+        plan.column_widths[last_col] = block_widths.spare_pt
     # 印刷範囲はすべての行 × 使っている列。列が無ければ指定しない。
     if columns:
         plan.print_area = CellRange(
