@@ -350,6 +350,7 @@ def _summary(page: Page, table: Table, rows_per_page: str | None) -> list[str]:
     items = (
         ("用紙", f"{_text(page.size.name)} {_ORIENTATIONS[page.orientation]}"),
         ("余白", _margin(page)),
+        ("遊び", f"幅・高さとも {_length(page.slack)}" if page.slack.value else None),
         ("ヘッダ", _code(page.header) if page.header else None),
         ("フッタ", _code(page.footer) if page.footer else None),
         ("見出し行", "各ページで繰り返す" if table.repeat_header else "最初のページだけ"),

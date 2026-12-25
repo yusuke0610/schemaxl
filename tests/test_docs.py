@@ -45,6 +45,17 @@ def _columns(text: str) -> list[dict[str, str]]:
     return [dict(zip(headers, row, strict=True)) for row in rows]
 
 
+def test_slack_is_listed_only_when_declared() -> None:
+    class Row(BaseModel):
+        name: Annotated[str, Field(max_length=5), Layout(header="名", width=Fill)]
+
+    # 1 ページの行数が減る理由が、仕様書から分かるようにする。
+    text = _docs(Row, A4(margin=mm(15), slack=mm(6)))
+    assert "- 余白: 15mm\n- 遊び: 幅・高さとも 6mm\n" in text
+    assert "最大 48 行" in text
+    assert "遊び" not in _docs(Row, A4(margin=mm(15)))
+
+
 class Color(Enum):
     RED = "赤"
     BLUE = "青"
