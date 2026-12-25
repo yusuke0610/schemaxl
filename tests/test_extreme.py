@@ -4,7 +4,7 @@
 """
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import MISSING, asdict, fields, replace
 from datetime import date
 from decimal import Decimal
 from enum import Enum
@@ -34,8 +34,10 @@ from schemaxl import (
     mm,
 )
 from schemaxl.core.check import is_error
-from schemaxl.core.errors import LayoutError
-from schemaxl.core.units import PT_PER_COLUMN_WIDTH_UNIT
+from schemaxl.core.errors import LayoutError, LayoutWarning
+from schemaxl.core.overflow import default_measure
+from schemaxl.core.plan import CellPlacement, PageSetup
+from schemaxl.core.units import PT_PER_COLUMN_WIDTH_UNIT, column_to_content_width
 from tests.extreme import extreme_rows, extreme_values
 from tests.snapshot import assert_matches, dump_plan
 
@@ -43,12 +45,33 @@ SNAPSHOTS = Path(__file__).parent / "snapshots"
 MAX_ROW_PT = 409.0  # Excel の行の高さの上限
 
 
-def _assert_fits(plan: PlacementPlan) -> None:
+def _fewest_lines(text: str, width_pt: float, font_pt: float) -> int:
+    """`text` を幅 `width_pt` に折り返すのに、最低限要る行数。
+
+    空白を除き、どの文字の間でも折れるとして数える。語の途中で折らないぶん、実際の行数は
+    これより多くなりうる(区切りの無い文字列では一致する)。
+    """
+    lines = 0
+    for paragraph in text.split("\n"):
+        lines += 1
+        used = 0.0
+        for char in paragraph.replace(" ", ""):
+            char_pt = default_measure(char, font_pt)
+            if used > 0.0 and used + char_pt > width_pt + 0.01:
+                lines += 1
+                used = 0.0
+            used += char_pt
+    return lines
+
+
+def _assert_fits(plan: PlacementPlan, line_height: float = Table().line_height) -> None:
     """計画どおりに書けば紙に収まることを、solver とは別の計算で確かめる。"""
     page = plan.page
     assert page is not None
     width = page.width_pt - page.margin_left_pt - page.margin_right_pt
     height = page.height_pt - page.margin_top_pt - page.margin_bottom_pt
+    # 余白に置くヘッダ / フッタと本文の間は、それぞれ 1mm 空ける。
+    height -= sum(mm(1).to_pt() for text in (page.header, page.footer) if text)
     assert sum(plan.column_widths.values()) * PT_PER_COLUMN_WIDTH_UNIT <= width + 0.01
 
     last_row = max(plan.row_heights)
@@ -67,6 +90,12 @@ def _assert_fits(plan: PlacementPlan) -> None:
     for cell in plan.cells:
         assert 1 <= cell.row <= area.last_row
         assert 1 <= cell.col <= cell.col + cell.col_span - 1 <= area.last_col
+        lines = 1
+        if cell.wrap and isinstance(cell.value, str):
+            covered = range(cell.col, cell.col + cell.col_span)
+            widths = [plan.column_widths[col] * PT_PER_COLUMN_WIDTH_UNIT for col in covered]
+            lines = _fewest_lines(cell.value, column_to_content_width(*widths), cell.font_pt)
+        assert lines * cell.font_pt * line_height <= plan.row_heights[cell.row] + 0.01
 
 
 class Kind(Enum):
@@ -95,7 +124,8 @@ def test_a_report_that_passes_the_check_fits_with_extreme_values(
             kind: Annotated[Kind, Layout(header="区分", overflow=Wrap())]
 
         class RowReport(Report[Row]):
-            page = A4(margin=mm(15))
+            # 余白 13mm は、ヘッダ / フッタとの空きを数え忘れると 1 行多く入ってしまう高さになる。
+            page = A4(margin=mm(13), header="帳票", footer="{page} / {pages}")
             body = (Text("表題", font_pt=40), table, Text("計 {count} 件")) if blocks else table
 
         if any(is_error(finding) for finding in check(RowReport)):
@@ -202,6 +232,19 @@ def test_extreme_values_respect_the_field() -> None:
     rows = extreme_rows(Row, newlines=False)
     assert not any("\n" in row["name"] for row in rows)
     assert {row["name"] for row in rows} == {name for name in names if "\n" not in name}
+    # リストの中の改行も除く。
+    allergens = [row["allergens"] for row in extreme_rows(AllergyRow, newlines=False)]
+    assert max(map(len, allergens)) > 1
+    assert not any("\n" in item for items in allergens for item in items)
+
+
+def test_a_field_without_extreme_values_is_an_error() -> None:
+    class Row(BaseModel):
+        name: str
+        count: Annotated[int, Field(ge=10, le=20)]
+
+    with pytest.raises(ValueError, match="count: "):
+        extreme_rows(Row)
 
 
 def test_a_changed_plan_is_shown_as_a_diff_of_cells(tmp_path: Path) -> None:
@@ -219,6 +262,49 @@ def test_a_changed_plan_is_shown_as_a_diff_of_cells(tmp_path: Path) -> None:
     changed = [line for line in str(raised.value).splitlines() if line[:2] in ("- ", "+ ")]
     assert len(changed) == 4  # 変えたセルと列幅の、前と後だけ
     assert "--update-snapshots" in str(raised.value)
+
+
+def test_cell_values_are_compared_without_rounding(tmp_path: Path) -> None:
+    path = tmp_path / "plan.json"
+    cell = CellPlacement(row=1, col=1, value=1.00001, font_pt=11.0, value_kind="number")
+    assert_matches(path, PlacementPlan(cells=[cell]), update=True)
+    with pytest.raises(AssertionError, match=r"1\.00002"):
+        assert_matches(path, PlacementPlan(cells=[replace(cell, value=1.00002)]), update=False)
+
+
+def test_the_omitted_defaults_do_not_change() -> None:
+    # スナップショットは既定値のままの項目を省くので、既定値の変更はここで気づく。
+    types = (PlacementPlan, CellPlacement, PageSetup, LayoutWarning)
+    defaults = [
+        {field.name: field.default for field in fields(kind) if field.default is not MISSING}
+        for kind in types
+    ]
+    assert defaults == [
+        {
+            "header_rows": 0,
+            "page": None,
+            "print_area": None,
+            "sheet_name": None,
+            "header_first_row": 1,
+        },
+        {
+            "row_span": 1,
+            "col_span": 1,
+            "value": None,
+            "value_kind": "text",
+            "number_format": None,
+            "font_pt": None,
+            "wrap": False,
+            "bold": False,
+            "align": None,
+            "valign": "top",
+            "background": None,
+            "border": None,
+            "font_name": None,
+        },
+        {"header_margin_pt": 0.0, "footer_margin_pt": 0.0, "header": None, "footer": None},
+        {"field_name": None, "row": None, "col": None, "overage_pt": None},
+    ]
 
 
 def test_the_dump_is_json_that_keeps_every_cell() -> None:

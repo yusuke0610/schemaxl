@@ -14,14 +14,16 @@ from schemaxl import PlacementPlan
 def _plain(value: Any) -> Any:
     """JSON にできる値。データクラスは、既定値のままの項目を省く。
 
-    省くのは、項目を増やしただけですべてのスナップショットが変わるのを防ぐため。
+    省くのは、項目を増やしただけですべてのスナップショットが変わるのを防ぐため。既定値が
+    変わったことはここでは分からないので、`test_the_omitted_defaults_do_not_change` で固定する。
     """
     if is_dataclass(value):
         shown = {}
         for field in fields(value):
             item = getattr(value, field.name)
             if field.default is MISSING or item != field.default:
-                shown[field.name] = _plain(item)
+                # セルの値は入力そのものなので丸めない。丸めるのは計算した寸法だけ。
+                shown[field.name] = item if field.name == "value" else _plain(item)
         return shown
     if isinstance(value, float):
         return round(value, 4)  # 環境による計算誤差を差分にしない

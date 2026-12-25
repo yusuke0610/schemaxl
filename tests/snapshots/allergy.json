@@ -7,25 +7,25 @@
     {"row": 3, "col": 1, "value": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 3, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
     {"row": 4, "col": 1, "value": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "font_pt": 11.0, "wrap": true, "border": "thin"},
-    {"row": 4, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\n、\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n、あ、", "font_pt": 8, "border": "thin"},
+    {"row": 4, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"},
     {"row": 5, "col": 1, "value": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 5, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
     {"row": 6, "col": 1, "value": "あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ ", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 6, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
     {"row": 7, "col": 1, "value": "漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字か", "font_pt": 11.0, "wrap": true, "border": "thin"},
-    {"row": 7, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\n、\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n、あ、", "font_pt": 8, "border": "thin"},
+    {"row": 7, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"},
     {"row": 8, "col": 1, "value": "word word word word word word ", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 8, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
     {"row": 9, "col": 1, "value": "WWWWWWWWWW WWWWWWWWWW WWWWWWWW", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 9, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
     {"row": 10, "col": 1, "value": "あああああああああああああああああああああああああああああ ", "font_pt": 11.0, "wrap": true, "border": "thin"},
-    {"row": 10, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\n、\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n、あ、", "font_pt": 8, "border": "thin"},
+    {"row": 10, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"},
     {"row": 11, "col": 1, "value": "                              ", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 11, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
     {"row": 12, "col": 1, "value": "あ", "font_pt": 11.0, "wrap": true, "border": "thin"},
     {"row": 12, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
     {"row": 13, "col": 1, "value": "", "font_pt": 11.0, "wrap": true, "border": "thin"},
-    {"row": 13, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\nあ\n、\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n、あ、", "font_pt": 8, "border": "thin"}
+    {"row": 13, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"}
   ],
   "page_breaks": [],
   "column_widths": {
@@ -65,9 +65,9 @@
     "last_col": 2
   },
   "warnings": [
-    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 4, "col": 2, "overage_pt": 2416.0},
-    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 7, "col": 2, "overage_pt": 2416.0},
-    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 10, "col": 2, "overage_pt": 2416.0},
-    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 13, "col": 2, "overage_pt": 2416.0}
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 4, "col": 2, "overage_pt": 2000.0},
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 7, "col": 2, "overage_pt": 2000.0},
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 10, "col": 2, "overage_pt": 2000.0},
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 13, "col": 2, "overage_pt": 2000.0}
   ]
 }

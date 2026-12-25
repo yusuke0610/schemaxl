@@ -55,6 +55,12 @@ def _max_length(metadata: tuple[Any, ...]) -> int | None:
     return bounds[-1] if bounds else None
 
 
+def _has_newline(value: Any) -> bool:
+    if isinstance(value, list):
+        return any(map(_has_newline, value))
+    return isinstance(value, str) and "\n" in value
+
+
 def _values(annotation: Any, metadata: tuple[Any, ...]) -> list[Any]:
     origin, args = get_origin(annotation), get_args(annotation)
     if origin is Annotated:
@@ -65,7 +71,9 @@ def _values(annotation: Any, metadata: tuple[Any, ...]) -> list[Any]:
         return list(args)
     if origin is list:
         items = _values(args[0], ())
-        return [[], items[:1], items]
+        flat = [item for item in items if not _has_newline(item)]
+        # 改行を除いて使うときも、長いリストが残るようにする。
+        return [[], items[:1], flat, *([items] if len(items) > len(flat) else [])]
     if annotation is type(None):
         return [None]
     if not isinstance(annotation, type):
@@ -110,12 +118,13 @@ def extreme_rows(model: type[BaseModel], *, newlines: bool = True) -> list[dict[
     """
     values = {
         field: [
-            value
-            for value in extreme_values(model, field)
-            if newlines or not (isinstance(value, str) and "\n" in value)
+            value for value in extreme_values(model, field) if newlines or not _has_newline(value)
         ]
         for field in model.model_fields
     }
+    for field, of_field in values.items():
+        if not of_field:
+            raise ValueError(f"{field}: 制約を満たす極端な値を作れない")
     count = max(map(len, values.values()))
     return [
         {field: of_field[n % len(of_field)] for field, of_field in values.items()}
