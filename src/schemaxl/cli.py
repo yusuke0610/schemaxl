@@ -24,7 +24,8 @@ from typing import Any
 
 from schemaxl.core.check import check, is_error
 from schemaxl.core.errors import LayoutError, LayoutWarning
-from schemaxl.core.model import A4, Report, Table
+from schemaxl.core.model import Report, Table
+from schemaxl.core.page import Page
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -44,7 +45,7 @@ def _load_report(target: str) -> type[Report[Any]]:
         obj = getattr(obj, attr)
     if not (isinstance(obj, type) and issubclass(obj, Report)):
         raise TypeError(f"{target} は Report のサブクラスではない: {obj!r}")
-    for name, kind in (("page", A4), ("body", Table)):
+    for name, kind in (("page", Page), ("body", Table)):
         if not isinstance(getattr(obj, name, None), kind):
             raise TypeError(f"{target} の {name} が {kind.__name__} として宣言されていない")
     return obj

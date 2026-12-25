@@ -17,8 +17,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from schemaxl.core.errors import WARNING_OVERFLOW, WARNING_TRUNCATED, LayoutError, LayoutWarning
-from schemaxl.core.model import A4, Column, Table, cell_value, columns_of
 from schemaxl.core.model import Auto as AutoWidth
+from schemaxl.core.model import Column, Table, cell_value, columns_of
 from schemaxl.core.model import Fill as FillWidth
 from schemaxl.core.overflow import (
     DEFAULT_FONT_PT,
@@ -29,22 +29,23 @@ from schemaxl.core.overflow import (
     fit,
     paragraphs,
 )
+from schemaxl.core.page import Page, parse_page_text
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
-from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_line_height, check_table_style
+from schemaxl.core.style import (
+    DEFAULT_LINE_HEIGHT,
+    DEFAULT_VALIGN,
+    HeaderStyle,
+    check_line_height,
+    check_table_style,
+)
 from schemaxl.core.units import (
     MAX_ROW_HEIGHT_PT,
     column_to_content_width,
     content_to_column_width,
-    mm,
     pt_to_excel_column_width,
     pt_to_excel_row_height,
 )
 from schemaxl.core.values import CellValue
-
-# A4 の物理寸法(mm)と呼称。
-A4_WIDTH_MM = 210.0
-A4_HEIGHT_MM = 297.0
-A4_PAPER_NAME = "A4"
 
 # 列の既定の最小幅。基準フォントの全角 1 文字が入る幅。これを下回ると折り返しが
 # 1 文字ずつに退化し、帳票として読めなくなる。
@@ -54,44 +55,63 @@ MIN_COLUMN_WIDTH_PT = content_to_column_width(DEFAULT_FONT_PT)
 _TOLERANCE_PT = 1e-6
 
 
-def _paper_size_pt(page: A4) -> tuple[float, float]:
-    """向きを適用した用紙の物理サイズ(幅, 高さ)を pt で返す。"""
-    width_mm, height_mm = A4_WIDTH_MM, A4_HEIGHT_MM
-    if page.orientation == "landscape":
-        width_mm, height_mm = height_mm, width_mm
-    return mm(width_mm).to_pt(), mm(height_mm).to_pt()
+def _page_text_margin_pt(
+    text: str | None, name: str, edge_pt: float, printable_width: float, measure: TextMeasurer
+) -> float:
+    """ヘッダ / フッタの文字を余白の中央に置くための、用紙の端からの距離 pt。
+
+    余白の外へはみ出すと本文と重なるので、入らなければ LayoutError。文字列そのものは
+    セルの値と同じく文面に載せない。
+    """
+    if not text:
+        return 0.0
+    # 差し込みは 3 桁のページ番号とみなす(1000 ページを超える帳票では少し足りない)。
+    shown = "".join(
+        literal + ("999" if field is not None else "") for literal, field in parse_page_text(text)
+    )
+    height_pt = DEFAULT_FONT_PT * DEFAULT_LINE_HEIGHT
+    if height_pt > edge_pt + _TOLERANCE_PT:
+        raise LayoutError(
+            f"{name} の高さ {height_pt:.1f}pt が余白 {edge_pt:.1f}pt に収まらない",
+            overage_pt=height_pt - edge_pt,
+        )
+    overage_pt = measure(shown, DEFAULT_FONT_PT) - printable_width
+    if overage_pt > _TOLERANCE_PT:
+        raise LayoutError(
+            f"{name} の幅が印字可能幅 {printable_width:.1f}pt を {overage_pt:.1f}pt 超過",
+            overage_pt=overage_pt,
+        )
+    return (edge_pt - height_pt) / 2
 
 
-def _margin_pt(page: A4) -> float:
-    """余白を pt で返す。現状は 4 辺共通で、未指定なら 0。"""
-    return page.margin.to_pt() if page.margin is not None else 0.0
-
-
-def _printable_size_pt(page: A4) -> tuple[float, float]:
-    """ページの印字可能サイズ(幅, 高さ)を pt で返す。余白を差し引く。"""
-    width_pt, height_pt = _paper_size_pt(page)
-    margin_pt = _margin_pt(page)
-    return width_pt - 2 * margin_pt, height_pt - 2 * margin_pt
-
-
-def _page_setup(page: A4) -> PageSetup:
+def _page_setup(page: Page, measure: TextMeasurer) -> PageSetup:
     """ページ設定を backend 非依存の純データへ写す。
 
     改ページ位置はここで決めた用紙・余白を前提に計算されている。同じ値を必ず
     plan に載せ、backend 側の既定値が使われないようにする(でないと solver の
     計算前提と実際の印刷結果が食い違う)。
     """
-    width_pt, height_pt = _paper_size_pt(page)
-    margin_pt = _margin_pt(page)
+    width_pt, height_pt = page.size_pt()
+    printable_width, _ = page.printable_size_pt()
+    margins = page.margins()
+    top_pt, bottom_pt = margins.top.to_pt(), margins.bottom.to_pt()
     return PageSetup(
-        paper=A4_PAPER_NAME,
+        paper=page.size.name,
         orientation=page.orientation,
         width_pt=width_pt,
         height_pt=height_pt,
-        margin_top_pt=margin_pt,
-        margin_right_pt=margin_pt,
-        margin_bottom_pt=margin_pt,
-        margin_left_pt=margin_pt,
+        margin_top_pt=top_pt,
+        margin_right_pt=margins.right.to_pt(),
+        margin_bottom_pt=bottom_pt,
+        margin_left_pt=margins.left.to_pt(),
+        header=page.header,
+        footer=page.footer,
+        header_margin_pt=_page_text_margin_pt(
+            page.header, "header", top_pt, printable_width, measure
+        ),
+        footer_margin_pt=_page_text_margin_pt(
+            page.footer, "footer", bottom_pt, printable_width, measure
+        ),
     )
 
 
@@ -162,7 +182,7 @@ def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) ->
 def resolve_column_widths(
     table: Table,
     rows: list[Any],
-    page: A4,
+    page: Page,
     *,
     measure: TextMeasurer = default_measure,
 ) -> dict[int, float]:
@@ -178,7 +198,7 @@ def resolve_column_widths(
       折り返しが 1 文字ずつに退化した帳票がそのまま出力されてしまう。
     """
     columns = _columns(table)
-    printable_width, _ = _printable_size_pt(page)
+    printable_width, _ = page.printable_size_pt()
 
     widths: dict[int, float] = {}
     # Fill 指定は幅決定を後回しにする。narrowing を保つため指定も一緒に持つ。
@@ -282,7 +302,7 @@ def _check_row_height(height_pt: float, name: str, *, row: int | None = None) ->
 def resolve_page_breaks(
     table: Table,
     row_heights: dict[int, float],
-    page: A4,
+    page: Page,
     *,
     header_height_pt: float | None = None,
 ) -> list[int]:
@@ -301,7 +321,7 @@ def resolve_page_breaks(
     """
     if table.break_inside != "avoid_row":
         raise ValueError(f"未対応の break_inside: {table.break_inside!r}(現在は 'avoid_row' のみ)")
-    _, printable_height = _printable_size_pt(page)
+    _, printable_height = page.printable_size_pt()
     header_pt = (
         _header_height_pt(table.line_height) if header_height_pt is None else header_height_pt
     )
@@ -457,7 +477,7 @@ def _resolved_cell(
 
 
 def solve(
-    page: A4,
+    page: Page,
     table: Table,
     rows: list[Any],
     *,
@@ -492,7 +512,7 @@ def solve(
 
     plan = PlacementPlan(
         header_rows=1 if table.repeat_header else 0,
-        page=_page_setup(page),
+        page=_page_setup(page, measure),
         sheet_name=sheet_name,
     )
 

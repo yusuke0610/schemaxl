@@ -151,8 +151,8 @@ def test_plan_without_page_setup_leaves_defaults(tmp_path) -> None:
 def test_unknown_paper_is_rejected(tmp_path) -> None:
     plan = _fixed_plan()
     assert plan.page is not None
-    plan.page = replace(plan.page, paper="B5")
-    with pytest.raises(ValueError, match="B5"):
+    plan.page = replace(plan.page, paper="Tabloid")
+    with pytest.raises(ValueError, match="Tabloid"):
         write_xlsx(plan, str(tmp_path / "report.xlsx"))
 
 
@@ -362,3 +362,51 @@ def test_a_font_name_excel_cannot_store_is_rejected(tmp_path, name) -> None:
     with pytest.raises(ValueError, match="font"):
         write_xlsx(PlacementPlan(cells=[CellPlacement(row=1, col=1, font_name=name)]), path)
     assert not path.exists()
+
+
+@pytest.mark.parametrize(("paper", "code"), [("A3", 8), ("B5", 13), ("Letter", 1)])
+def test_other_paper_sizes_are_written(tmp_path, paper, code) -> None:
+    plan = _fixed_plan()
+    assert plan.page is not None
+    plan.page = replace(plan.page, paper=paper)
+    path = tmp_path / "report.xlsx"
+    write_xlsx(plan, path)
+    assert load_workbook(path).active.page_setup.paperSize == code
+
+
+def _write_footer(path, text: str):
+    plan = _fixed_plan()
+    assert plan.page is not None
+    plan.page = replace(plan.page, footer=text, footer_margin_pt=9.0)
+    write_xlsx(plan, path)
+    return load_workbook(path).active
+
+
+def test_page_numbers_become_excel_codes(tmp_path) -> None:
+    ws = _write_footer(tmp_path / "out.xlsx", "R&D {{社外秘}} {page} / {pages}")
+    # 文字としての "&" は "&&"。そのままだと Excel が "&D" を日付と解釈する。
+    assert ws.oddFooter.center.text == "R&&D {社外秘} &P / &N"
+    assert ws.oddHeader.center.text is None
+    assert ws.page_margins.footer == pytest.approx(9.0 / 72)
+
+
+@pytest.mark.parametrize("text", ["{page}-1", "{page}+10"])
+def test_a_page_number_excel_would_calculate_is_rejected(tmp_path, text) -> None:
+    # Excel は "&P-1" を「ページ番号 - 1」として印字する。
+    with pytest.raises(ValueError, match="footer"):
+        _write_footer(tmp_path / "out.xlsx", text)
+
+
+def test_a_dash_between_page_and_total_is_allowed(tmp_path) -> None:
+    assert _write_footer(tmp_path / "out.xlsx", "{page}-{pages}").oddFooter.center.text == "&P-&N"
+
+
+def test_a_footer_longer_than_excel_can_store_is_rejected(tmp_path) -> None:
+    assert _write_footer(tmp_path / "ok.xlsx", "あ" * 253).oddFooter.center.text == "あ" * 253
+    with pytest.raises(ValueError, match="255"):
+        _write_footer(tmp_path / "long.xlsx", "あ" * 254)
+
+
+def test_footer_text_excel_cannot_store_is_rejected(tmp_path) -> None:
+    with pytest.raises(ValueError, match=r"U\+000B"):
+        _write_footer(tmp_path / "out.xlsx", "社外\x0b秘")

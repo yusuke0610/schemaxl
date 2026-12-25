@@ -11,7 +11,8 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel
 
-from schemaxl.core.model import A4, Layout, Table
+from schemaxl.core.model import Layout, Table
+from schemaxl.core.page import A4
 from schemaxl.core.solver import solve
 from schemaxl.core.style import HeaderStyle
 from schemaxl.core.units import mm

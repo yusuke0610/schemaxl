@@ -20,8 +20,9 @@ import pytest
 from pydantic import BaseModel
 
 from schemaxl.core.errors import LayoutError
-from schemaxl.core.model import A4, Auto, Fill, Layout, Table, Width, normalize_width
+from schemaxl.core.model import Auto, Fill, Layout, Table, Width, normalize_width
 from schemaxl.core.overflow import Shrink, Truncate, Wrap
+from schemaxl.core.page import A4
 from schemaxl.core.units import mm, pt
 
 # --- 決定的な計測器 -------------------------------------------------------
@@ -489,11 +490,9 @@ def test_page_setup_is_consistent_with_the_printable_area_used_for_layout() -> N
 
     この 2 つがずれると backend が正しく書き出しても紙の上で改ページがずれる。
     """
-    from schemaxl.core.solver import _printable_size_pt
-
     plan = _solve_allergy()
     assert plan.page is not None
-    printable_width, printable_height = _printable_size_pt(PAGE)
+    printable_width, printable_height = PAGE.printable_size_pt()
     width = plan.page.width_pt - plan.page.margin_left_pt - plan.page.margin_right_pt
     height = plan.page.height_pt - plan.page.margin_top_pt - plan.page.margin_bottom_pt
     assert width == pytest.approx(printable_width)

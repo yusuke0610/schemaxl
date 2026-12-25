@@ -2,7 +2,6 @@
 
 - Layout:  Annotated 内で型の隣に置くレイアウト制約メタデータ。
 - Auto / Fill: 列幅の指定。
-- A4:      ページ設定。
 - Report:  帳票の宣言基底クラス(ジェネリック)。
 - Table:   単一テーブルのボディ定義。
 
@@ -33,6 +32,7 @@ from schemaxl.core.errors import (
     SchemaxlWarning,
 )
 from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, default_measure, normalize
+from schemaxl.core.page import Page
 from schemaxl.core.style import (
     DEFAULT_LINE_HEIGHT,
     BorderStyle,
@@ -148,17 +148,6 @@ class Layout:
             check_text(self.join, "join")
         check_align(self.align, self.valign)
         check_bold(self.bold)
-
-
-# --- ページ設定 -----------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class A4:
-    """A4 ページ設定。"""
-
-    orientation: Literal["portrait", "landscape"] = "portrait"
-    margin: Length | None = None
 
 
 # --- ボディ定義 -----------------------------------------------------------
@@ -329,14 +318,14 @@ def _report_warnings(layout_warnings: list[LayoutWarning], *, strict: bool) -> N
 class Report(Generic[RowT]):
     """帳票の宣言基底クラス。
 
-    サブクラスで page(A4 等)と body(Table)をクラス属性として宣言する::
+    サブクラスで page(ページ設定。A4(...) 等)と body(Table)をクラス属性として宣言する::
 
         class AllergyReport(Report[AllergyRow]):
             page = A4(orientation="portrait", margin=mm(15))
             body = Table(bind=AllergyRow)
     """
 
-    page: A4
+    page: Page
     body: Table
 
     @classmethod
