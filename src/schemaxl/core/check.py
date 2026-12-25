@@ -17,14 +17,12 @@ I/O を持たない純粋関数。CLI(`schemaxl.cli`)はこれを呼んで表示
 
 from __future__ import annotations
 
-import types
-import typing
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, Any, Literal, get_args, get_origin
+from typing import Annotated, Any, Literal, NamedTuple, get_args, get_origin
 
 from pydantic import TypeAdapter
 
@@ -37,8 +35,10 @@ from schemaxl.core.errors import (
     LayoutError,
     LayoutWarning,
 )
+from schemaxl.core.fields import field_annotation, field_info
 from schemaxl.core.model import Column, Report, cell_value, columns_of
 from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, Wrap, default_measure, fit
+from schemaxl.core.plan import PlacementPlan
 
 # 静的検証が CI を落とすべき問題とみなす種別。
 ERROR_KINDS = frozenset({WARNING_LAYOUT_ERROR, WARNING_OVERFLOW})
@@ -55,39 +55,6 @@ _CHAR_CANDIDATES = (
 def is_error(finding: LayoutWarning) -> bool:
     """CI を落とすべき問題か(レイアウトが解けない・意図せず見切れる)。"""
     return finding.kind in ERROR_KINDS
-
-
-def _unwrap(annotation: Any) -> tuple[Any, list[Any]]:
-    """`Optional` と `Annotated` を外し、(中身の型, 途中の Annotated のメタデータ)を返す。
-
-    `Optional[Annotated[str, Field(max_length=5)]]` のように、制約が Optional の内側に
-    書かれていても見落とさない。
-    """
-    metadata: list[Any] = []
-    while True:
-        origin = get_origin(annotation)
-        if origin is typing.Annotated:
-            annotation, *extra = get_args(annotation)
-            metadata[:0] = extra  # 内側ほど先に置く(後ろにあるものが優先される)
-            continue
-        if origin in (typing.Union, types.UnionType):
-            args = [arg for arg in get_args(annotation) if arg is not type(None)]
-            if len(args) == 1:
-                annotation = args[0]
-                continue
-        return annotation, metadata
-
-
-def _field_info(model: type[Any], name: str) -> Any:
-    fields: dict[str, Any] = getattr(model, "model_fields", {})
-    return fields.get(name)
-
-
-def _annotation(model: type[Any], column: Column) -> tuple[Any, list[Any]]:
-    """列の(Optional / Annotated を外した型, 内側から外側の順のメタデータ)。"""
-    field_info = _field_info(model, column.field_name)
-    annotation, metadata = _unwrap(getattr(field_info, "annotation", None))
-    return annotation, [*metadata, *getattr(field_info, "metadata", ())]
 
 
 def _max_length(metadata: Iterable[Any]) -> int | None:
@@ -124,8 +91,8 @@ class _FreeText:
 
 def _acceptor(model: type[Any], name: str) -> Callable[[str], Any]:
     """フィールドの型注釈に書かれた検証・変換を、値 1 つに適用する関数を返す。"""
-    field_info = _field_info(model, name)
-    parts = (field_info.annotation, *field_info.metadata)
+    info = field_info(model, name)
+    parts = (info.annotation, *info.metadata)
     # Annotated[(a, *b)] と直接書くと、mypy 2.5 が Python 3.10 で使えない構文と誤検知する。
     annotation: Any = Annotated[parts]
     adapter: TypeAdapter[Any] = TypeAdapter(annotation, config=model.model_config)
@@ -142,7 +109,7 @@ def _acceptor(model: type[Any], name: str) -> Callable[[str], Any]:
 
 def _free_text(model: type[Any], column: Column, measure: TextMeasurer) -> _FreeText | None:
     """str 列の最悪ケース。上限が無い、または制約を満たす文字列を作れなければ None。"""
-    annotation, metadata = _annotation(model, column)
+    annotation, metadata = field_annotation(model, column)
     bound = _max_length(metadata) if annotation is str else None
     if bound is None:
         return None
@@ -227,6 +194,8 @@ def _most_lines(
 
 def _unbounded_reason(annotation: Any, metadata: list[Any]) -> str | None:
     """最悪ケースを作れない理由。数値は対象外と明記しているので警告しない(None)。"""
+    if annotation is None:
+        return "Pydantic のモデルではない行モデルの列は、収まるかを静的に検証できない"
     if annotation is str and _max_length(metadata) is not None:
         return "pattern 等の制約を満たす最長の文字列を作れず、収まるかを静的に検証できない"
     if annotation is str:
@@ -256,7 +225,7 @@ def _worst_case_values(
 
     いずれも Optional を含む。
     """
-    annotation, metadata = _annotation(model, column)
+    annotation, metadata = field_annotation(model, column)
     try:
         candidates = _worst_case_candidates(column, model, annotation, measure)
         if getattr(model, "model_config", {}).get("use_enum_values"):
@@ -307,6 +276,21 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     選ぶ。それらより広く測る文字があると、その文字だけで埋めた値までは保証しない。
     型注釈の制約(`pattern` 等)や変換は考慮するが、`@field_validator` は考慮しない。
     """
+    return worst_case(report, measure=measure).findings
+
+
+class WorstCase(NamedTuple):
+    """`check` の結果と、その元になった最悪ケース。"""
+
+    findings: list[LayoutWarning]
+    # 最悪ケースの行を並べた配置計画。解けなければ None。
+    plan: PlacementPlan | None
+    # すべての列の最悪ケースを作れたか。警告を出さない数値の列も、作れない列に数える。
+    complete: bool
+
+
+def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> WorstCase:
+    """最悪ケースの行を作り、solver に通す。"""
     # solver は model に依存するので、循環 import 回避で遅延 import する。
     from schemaxl.core.solver import (
         narrow_margin_warnings,
@@ -328,6 +312,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
         if finding is not None:
             findings.append(finding)
         candidates[column.field_name] = values
+    complete = all(candidates.values())
 
     try:
         # 折り返しの行数が最大になる文字列は列幅しだいなので、先に列幅を決めてから作る。
@@ -350,9 +335,10 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
                 overage_pt=error.overage_pt,
             )
         )
-        return findings
+        return WorstCase(findings, None, complete)
 
-    return findings + _summarize([w for w in plan.warnings if w.kind != WARNING_NARROW_MARGIN])
+    solved = [w for w in plan.warnings if w.kind != WARNING_NARROW_MARGIN]
+    return WorstCase(findings + _summarize(solved), plan, complete)
 
 
 def _rows(candidates: dict[str, list[Any]]) -> list[dict[str, Any]]:

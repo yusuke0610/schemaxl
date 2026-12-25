@@ -10,6 +10,7 @@
 
 ### Added
 
+- `schemaxl docs`(CLI)と `schemaxl.docs`: 宣言から帳票の仕様書(Markdown)を作る(#19)
 - `Page`: 用紙(`A3` / `A4` / `B5` / `Letter`)、辺ごとの余白(`Margin`)、ヘッダ / フッタとページ番号の指定。
   `A4(orientation=..., margin=...)` もそのまま使える(#11)
 - `Page(slack=...)`: プリンタやフォントの違いで少し大きく描かれても改ページがずれないよう、本文を控えめに

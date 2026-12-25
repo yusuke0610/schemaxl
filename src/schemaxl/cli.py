@@ -1,12 +1,13 @@
 """コマンドラインインターフェース。
 
     schemaxl check myapp.reports:AllergyReport [--strict] [--format text|json]
+    schemaxl docs myapp.reports:AllergyReport
 
-検出ロジックは `core.check` の純粋関数にあり、ここは対象の import と表示・終了コード
+検出は `core.check`、仕様書の組み立ては `core.docs` の純粋関数にあり、ここは対象の import と表示・終了コード
 だけを受け持つ。終了コード:
 
 - 0: 問題なし(warning のみで --strict なしを含む)
-- 1: error がある、または --strict で warning がある
+- 1: error がある、または --strict で warning がある(check のみ)
 - 2: 使い方の誤り(対象を import できない、Report ではない、宣言が不完全等)
 """
 
@@ -23,6 +24,7 @@ from dataclasses import asdict
 from typing import Any
 
 from schemaxl.core.check import check, is_error
+from schemaxl.core.docs import docs
 from schemaxl.core.errors import LayoutError, LayoutWarning
 from schemaxl.core.model import Report, Table
 from schemaxl.core.page import Page
@@ -79,30 +81,33 @@ def _render_json(target: str, findings: list[LayoutWarning]) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
-def _run_check(args: argparse.Namespace) -> int:
+def _load(args: argparse.Namespace) -> type[Report[Any]] | None:
+    """対象の Report を読み込む。読み込めなければ理由を標準エラーへ出して None を返す。"""
     try:
         # 対象モジュールが import 時に print しても、標準出力(JSON)を壊さない。
         with contextlib.redirect_stdout(sys.stderr):
-            report = _load_report(args.target)
+            return _load_report(args.target)
     except Exception as error:  # noqa: BLE001
         # 対象モジュールの import は任意のコードを実行するので、どんな例外も起こりうる
         # (SyntaxError 等)。素通しすると終了コード 1 になり「error あり」と区別できない。
-        print(f"schemaxl check: {type(error).__name__}: {error}", file=sys.stderr)
-        return EXIT_USAGE
+        _print_error(args, error)
+        return None
 
-    try:
-        findings = check(report)
-    except (LayoutError, NameError, TypeError, ValueError) as error:
-        # 行モデルを推論できない・型注釈の名前が見つからない・戦略の指定が不正など、宣言の誤り。
-        print(f"schemaxl check: {type(error).__name__}: {error}", file=sys.stderr)
-        return EXIT_USAGE
+
+def _print_error(args: argparse.Namespace, error: Exception) -> None:
+    print(f"schemaxl {args.command}: {type(error).__name__}: {error}", file=sys.stderr)
+
+
+def _run_check(args: argparse.Namespace, report: type[Report[Any]]) -> tuple[str, int]:
+    findings = check(report)
     render = _render_json if args.format == "json" else _render_text
-    print(render(args.target, findings))
-
     has_errors = any(is_error(finding) for finding in findings)
-    if has_errors or (args.strict and findings):
-        return EXIT_FINDINGS
-    return EXIT_OK
+    failed = has_errors or (args.strict and findings)
+    return render(args.target, findings) + "\n", EXIT_FINDINGS if failed else EXIT_OK
+
+
+def _run_docs(args: argparse.Namespace, report: type[Report[Any]]) -> tuple[str, int]:
+    return docs(report), EXIT_OK
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -121,9 +126,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--strict", action="store_true", help="warning も失敗(終了コード 1)として扱う"
     )
     check_parser.add_argument("--format", choices=("text", "json"), default="text")
+    check_parser.set_defaults(run=_run_check)
+
+    docs_parser = commands.add_parser(
+        "docs", help="宣言から、帳票の仕様書(Markdown)を標準出力に書く"
+    )
+    docs_parser.add_argument("target", help="対象の Report(例: myapp.reports:AllergyReport)")
+    docs_parser.set_defaults(run=_run_docs)
 
     args = parser.parse_args(argv)
-    return _run_check(args)
+    report = _load(args)
+    if report is None:
+        return EXIT_USAGE
+    try:
+        # 型注釈に書かれた検証関数も呼ばれるので、その print を結果に混ぜない。
+        with contextlib.redirect_stdout(sys.stderr):
+            result: tuple[str, int] = args.run(args, report)
+    except (LayoutError, NameError, TypeError, ValueError) as error:
+        # 行モデルを推論できない・型注釈の名前が見つからない・戦略の指定が不正など、宣言の誤り。
+        _print_error(args, error)
+        return EXIT_USAGE
+    # 書き込みの失敗(文字コードの違いなど)は宣言の誤りではないので、上の except に含めない。
+    output, exit_code = result
+    print(output, end="")
+    return exit_code
 
 
 if __name__ == "__main__":
