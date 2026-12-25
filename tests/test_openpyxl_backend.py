@@ -28,7 +28,7 @@ def _fixed_plan() -> PlacementPlan:
             CellPlacement(row=3, col=2, value="小麦", font_pt=8),
         ],
         page_breaks=[PageBreak(before_row=3)],
-        column_widths={1: 12.0, 2: 20.0},
+        column_widths={1: 66.9, 2: 111.5},
         row_heights={1: 14.0, 2: 13.2, 3: 13.2},
         header_rows=1,
         page=PageSetup(
@@ -89,7 +89,8 @@ def test_column_widths_and_row_heights_are_written(tmp_path) -> None:
     write_xlsx(_fixed_plan(), str(path))
 
     ws = load_workbook(str(path)).active
-    assert ws.column_dimensions["A"].width == 12.0
+    # Excel の列幅 1 単位は、標準フォント(Calibri 11pt)の数字 1 文字 = 1038/2048 em。
+    assert ws.column_dimensions["A"].width == pytest.approx(66.9 / (11 * 1038 / 2048))
     assert ws.row_dimensions[2].height == 13.2
 
 

@@ -97,6 +97,7 @@ AllergyReport.render(
   セルの左右の余白は solver が見込むので、計測器は文字の幅だけを返せばよい。
   実際のフォントの幅で測るには `FontMetricsMeasurer` を渡す(次の節)。
 - `backend` … `write(plan, path) -> None` を持つ任意のオブジェクト(`schemaxl.Backend`)。
+  plan の長さ(列幅・行高・余白・文字サイズ)はすべて pt。
   未指定なら openpyxl で xlsx を書く(`schemaxl.backends.openpyxl_backend.OpenpyxlBackend`)。
 - `sheet_name` … solver が plan に載せ、backend は写すだけ。Excel の制約
   (31 文字以内、`[]:*?/\` を含まない)に反すると openpyxl バックエンドが `ValueError`。

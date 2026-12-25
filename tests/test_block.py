@@ -30,7 +30,6 @@ from schemaxl.core.block import Block
 from schemaxl.core.errors import LayoutError
 from schemaxl.core.model import parse_body
 from schemaxl.core.solver import resolve_page_breaks
-from schemaxl.core.units import PT_PER_COLUMN_WIDTH_UNIT
 from schemaxl.core.values import total_of
 
 LINE_PT = 15.0  # 既定のフォント(11pt)の 1 行
@@ -127,7 +126,7 @@ def test_blocks_wider_than_the_table_use_the_room_to_its_right() -> None:
     plain = _report(Table(), Narrow).plan([{"name": "A", "meals": 1}])
     assert plan.column_widths[2] == plain.column_widths[2]  # 表の列は広げない
     printable = A4(margin=mm(15)).printable_size_pt()[0]
-    assert sum(plan.column_widths.values()) * PT_PER_COLUMN_WIDTH_UNIT == pytest.approx(printable)
+    assert sum(plan.column_widths.values()) == pytest.approx(printable)
 
 
 def test_long_text_wraps_at_the_full_width_of_the_table() -> None:

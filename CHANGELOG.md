@@ -33,12 +33,17 @@
 - `Layout.number_format`: Excel の表示書式の指定(#9)
 - CI でカバレッジを計測し、層ごとの閾値(core 95% / backends 85%)を課す
 - CI で sdist / wheel をビルドし `twine check` を通す
+- テストに、境界の値の自動生成と `PlacementPlan` のスナップショット(`pytest --update-snapshots`)を足した。公開 API には
+  まだしていない(#18)
 - `v*` タグの push で PyPI へ公開するリリースワークフロー(Trusted Publishing)
 - Dependabot(pip / GitHub Actions)と、`flake.lock` の週次更新ワークフロー
 - PR テンプレートと issue テンプレート(不具合報告 / 機能要望)
 
 ### Changed
 
+- `PlacementPlan.column_widths` を Excel の列幅単位から pt に変えた。plan の長さはすべて pt になり、Excel の単位へは
+  openpyxl バックエンドが変換する。書き出される xlsx は変わらない。plan を直接読み書きしているコードと、自作の
+  `Backend` は、列幅を pt として扱うように直す必要がある(#17)
 - 数値・日付・論理値を文字列ではなくモデルの型のまま書き出す。Excel が保てない値(有効桁が 15 桁を
   超えて下の桁が失われる整数、1900 年より前の日付、Excel の数値の範囲外の数)は文字列で書き、
   `Truncate` でも切り詰めない。NaN・無限大は `ValueError` にする(#9)
