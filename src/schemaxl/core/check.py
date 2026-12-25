@@ -30,6 +30,7 @@ from pydantic import TypeAdapter
 
 from schemaxl.core.errors import (
     WARNING_LAYOUT_ERROR,
+    WARNING_NARROW_MARGIN,
     WARNING_NO_LAYOUT,
     WARNING_OVERFLOW,
     WARNING_UNBOUNDED,
@@ -300,21 +301,27 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     `measure` は `render` と同じ文字幅計測器(未指定なら `default_measure`)。
     最悪ケースは「max_length いっぱいまで、その計測器で最も幅の広い文字で埋めた行」など
     (日付や Literal は取りうる値から選ぶ)。検出結果は行モデルの宣言順
-    (Layout なし → 列ごとの上限なし → solver の判定)に並ぶ。
+    (ページの余白 → Layout なし → 列ごとの上限なし → solver の判定)に並ぶ。
 
     独自の `measure` を渡す場合、「最も幅の広い文字」は代表的な全角・半角・絵文字の中から
     選ぶ。それらより広く測る文字があると、その文字だけで埋めた値までは保証しない。
     型注釈の制約(`pattern` 等)や変換は考慮するが、`@field_validator` は考慮しない。
     """
     # solver は model に依存するので、循環 import 回避で遅延 import する。
-    from schemaxl.core.solver import resolve_column_widths, solve, usable_width_pt
+    from schemaxl.core.solver import (
+        narrow_margin_warnings,
+        resolve_column_widths,
+        solve,
+        usable_width_pt,
+    )
 
     measure = measure if measure is not None else default_measure
     model = report._row_model()
     table = report.body if report.body.bind is not None else replace(report.body, bind=model)
     columns = columns_of(model)
 
-    findings = _missing_layouts(model, columns)
+    # レイアウトが解けない場合も知らせるため、solve の結果からではなく先に調べる。
+    findings = narrow_margin_warnings(report.page) + _missing_layouts(model, columns)
     candidates: dict[str, list[Any]] = {}
     for column in columns:
         values, finding = _worst_case_values(column, model, measure)
@@ -345,7 +352,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
         )
         return findings
 
-    return findings + _summarize(plan.warnings)
+    return findings + _summarize([w for w in plan.warnings if w.kind != WARNING_NARROW_MARGIN])
 
 
 def _rows(candidates: dict[str, list[Any]]) -> list[dict[str, Any]]:

@@ -297,8 +297,9 @@ def _report_warnings(layout_warnings: list[LayoutWarning], *, strict: bool) -> N
     - strict=True:  見切れ等が 1 件でもあれば `LayoutError`。見切れた帳票を黙って書き出さない。
     - strict=False: `SchemaxlWarning` として通知し、書き出しは続行する。
 
-    `Truncate` による切り詰め(`NON_BLOCKING_WARNING_KINDS`)は利用者が宣言した結果なので、
-    strict でも止めずに常に通知だけする。止めると `Truncate` が事実上使えない。
+    `NON_BLOCKING_WARNING_KINDS` は strict でも止めずに常に通知だけする。`Truncate` による
+    切り詰めは利用者が宣言した結果で、止めると `Truncate` が事実上使えない。狭い余白は、
+    欠けるかどうかが印刷する機種しだいで、ここでは判断できない。
     """
     blocking = [w for w in layout_warnings if w.kind not in NON_BLOCKING_WARNING_KINDS]
     if strict and blocking:

@@ -11,7 +11,7 @@ import pytest
 from pydantic import BaseModel
 
 from schemaxl import A3, A4, B5, Fill, Layout, Letter, Margin, Page, Table, Wrap, mm, pt
-from schemaxl.core.errors import LayoutError
+from schemaxl.core.errors import NON_BLOCKING_WARNING_KINDS, LayoutError
 from schemaxl.core.page import parse_page_text
 from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.solver import solve
@@ -121,6 +121,52 @@ def test_text_wider_than_the_page_is_a_layout_error_without_its_content() -> Non
     assert exc.value.overage_pt == pytest.approx(60 * 11.0 - mm(180).to_pt())
 
 
+def test_slack_shrinks_the_layout_but_not_the_written_margins() -> None:
+    plain, slack = A4(margin=mm(15)), A4(margin=mm(15), slack=mm(3))
+    assert slack.printable_size_pt() == pytest.approx((mm(177).to_pt(), mm(264).to_pt()))
+
+    before, after = _solve(plain), _solve(slack)
+    assert after.page == before.page
+    # 唯一の Fill 列は割り付け領域いっぱいに広がるので、幅の比がそのまま表れる。
+    assert after.column_widths[1] / before.column_widths[1] == pytest.approx(177 / 180)
+
+
+def test_slack_leaves_room_for_rows_drawn_slightly_taller() -> None:
+    # 本文の高さは 750pt で、15pt の行(ヘッダを含む)がちょうど 50 行入る。
+    _, height_pt = A4().size_pt()
+    margin = Margin(top=pt(height_pt - 750), right=mm(10), left=mm(10))
+
+    def rows_per_page(slack) -> int:
+        plan = _solve(Page(margin=margin, slack=slack), rows=100)
+        return plan.page_breaks[0].before_row - 1
+
+    assert rows_per_page(pt(0)) * 15 * 1.01 > 750  # 遊びが無いと、1% 高いだけであふれる
+    assert rows_per_page(mm(3)) * 15 * 1.01 <= 750
+
+
+def _narrow(page: Page) -> list[str]:
+    warnings = [w for w in _solve(page).warnings if w.kind == "narrow_margin"]
+    assert {w.kind for w in warnings} <= NON_BLOCKING_WARNING_KINDS
+    return [w.message for w in warnings]
+
+
+def test_margins_narrower_than_printers_can_print_are_reported() -> None:
+    [message] = _narrow(A4())
+    assert "上 0.0mm、右 0.0mm、下 0.0mm、左 0.0mm" in message
+    # 狭い辺だけを挙げる。
+    [message] = _narrow(Page(margin=Margin(top=mm(20), right=mm(4), bottom=mm(20), left=mm(20))))
+    assert "余白(右 4.0mm)" in message
+    assert _narrow(A4(margin=mm(5))) == []
+
+
+def test_page_text_too_close_to_the_edge_is_reported() -> None:
+    # 余白 10mm の中央に置いた 11pt の文字は、用紙の端から約 3.1mm。
+    [header, footer] = _narrow(A4(margin=mm(10), header="名簿", footer="{page}"))
+    assert header.startswith("header の文字が用紙の端から 3.1mm")
+    assert footer.startswith("footer")
+    assert _narrow(A4(margin=mm(14), header="名簿", footer="{page}")) == []
+
+
 def _long_report(page: Page, pages: int) -> PlacementPlan:
     # 1 行が 1 ページを占めるので、行数がページ数になる。
     class Tall(BaseModel):
@@ -178,6 +224,8 @@ def test_the_plan_with_page_text_is_json_serializable() -> None:
         (lambda: Margin(top=15), TypeError, "top"),
         (lambda: A4(margin=mm(105)), ValueError, "余白"),
         (lambda: Page(margin=Margin(top=mm(200), bottom=mm(100))), ValueError, "余白"),
+        (lambda: A4(margin=mm(100), slack=mm(12)), ValueError, "slack"),
+        (lambda: A4(slack=3), TypeError, "slack"),
         (lambda: A4(footer=1), TypeError, "footer"),
         (lambda: A4(header="1 行目\n2 行目"), ValueError, "header: 改行"),
         (lambda: A4(footer="{date}"), ValueError, "footer"),

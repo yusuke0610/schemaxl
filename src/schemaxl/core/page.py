@@ -20,6 +20,9 @@ Orientation = Literal["portrait", "landscape"]
 # ヘッダ / フッタに書ける差し込み。page = ページ番号、pages = 総ページ数。
 PageField = Literal["page", "pages"]
 
+_NO_MARGIN = mm(0)
+_NO_SLACK = mm(0)
+
 
 @dataclass(frozen=True)
 class PaperSize:
@@ -38,8 +41,16 @@ class PaperSize:
         margin: Length | Margin | None = None,
         header: str | None = None,
         footer: str | None = None,
+        slack: Length = _NO_SLACK,
     ) -> Page:
-        return Page(size=self, orientation=orientation, margin=margin, header=header, footer=footer)
+        return Page(
+            size=self,
+            orientation=orientation,
+            margin=margin,
+            header=header,
+            footer=footer,
+            slack=slack,
+        )
 
 
 A3 = PaperSize("A3", 297.0, 420.0)
@@ -48,8 +59,9 @@ A4 = PaperSize("A4", 210.0, 297.0)
 B5 = PaperSize("B5", 182.0, 257.0)
 Letter = PaperSize("Letter", 215.9, 279.4)
 
-
-_NO_MARGIN = mm(0)
+# これより用紙の端に近いと、プリンタ・複合機で印字が欠けうる。端の印字できない幅は機種ごとに
+# 違うが、フチなし印刷でなければ 3〜5mm のものが多いので、広いほうを採る。
+MIN_PRINTER_MARGIN = mm(5)
 
 # ヘッダ / フッタを付けたとき、本文との間に空ける高さ。LibreOffice は余白の広さによらず
 # この高さを本文から取るので、控えておかないと最後の行が次のページへ出る。
@@ -109,6 +121,10 @@ class Page:
 
     `header` / `footer` は各ページの上下の余白の中央に印字する文字列。`{page}` がページ番号、
     `{pages}` が総ページ数になる(`footer="{page} / {pages}"`)。
+
+    `slack` は、本文を幅・高さとも用紙に対してどれだけ控えめに割り付けるか。プリンタドライバや
+    フォントの違いで少し大きく描かれても、右端の列や最後の行が次のページへ出ないようにする遊び。
+    出力ファイルの余白は変わらない(余白を広げると、遊びにならず印字領域ごと狭くなる)。
     """
 
     size: PaperSize = A4
@@ -116,6 +132,7 @@ class Page:
     margin: Length | Margin | None = None
     header: str | None = None
     footer: str | None = None
+    slack: Length = _NO_SLACK
 
     def __post_init__(self) -> None:
         if not isinstance(self.size, PaperSize):
@@ -127,10 +144,12 @@ class Page:
             )
         if not isinstance(self.margin, (Length, Margin, type(None))):
             raise TypeError(f"margin は mm(...) か Margin(...) で指定する: {self.margin!r}")
+        if not isinstance(self.slack, Length):
+            raise TypeError(f"slack は mm(...) / pt(...) で指定する: {self.slack!r}")
         _check_page_text(self.header, "header")
         _check_page_text(self.footer, "footer")
         if min(self.printable_size_pt()) <= 0:
-            raise ValueError("余白が用紙より大きく、印字できる領域が残らない")
+            raise ValueError("余白と slack の合計が用紙より大きく、印字できる領域が残らない")
 
     def margins(self) -> Margin:
         """辺ごとの余白。1 つの長さで指定されていれば 4 辺に広げる。"""
@@ -145,11 +164,15 @@ class Page:
         return (height_pt, width_pt) if self.orientation == "landscape" else (width_pt, height_pt)
 
     def printable_size_pt(self) -> tuple[float, float]:
-        """本文を印字できる領域の寸法(幅, 高さ)pt。余白と、ヘッダ / フッタとの間隔を除く。"""
+        """本文を割り付ける領域の寸法(幅, 高さ)pt。
+
+        用紙から、余白、ヘッダ / フッタとの間隔、`slack` を除く。
+        """
         width_pt, height_pt = self.size_pt()
         margins = self.margins()
+        slack_pt = self.slack.to_pt()
         gap_pt = _PAGE_TEXT_GAP.to_pt() * sum(1 for text in (self.header, self.footer) if text)
         return (
-            width_pt - margins.left.to_pt() - margins.right.to_pt(),
-            height_pt - margins.top.to_pt() - margins.bottom.to_pt() - gap_pt,
+            width_pt - margins.left.to_pt() - margins.right.to_pt() - slack_pt,
+            height_pt - margins.top.to_pt() - margins.bottom.to_pt() - gap_pt - slack_pt,
         )
