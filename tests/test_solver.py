@@ -703,6 +703,41 @@ def test_numbers_in_a_fill_column_without_overflow_warn_when_they_do_not_fit() -
     assert [(w.kind, w.field_name, w.row) for w in plan.warnings] == [("overflow", "qty", 2)]
 
 
+def test_text_in_a_fill_column_without_overflow_warns_when_it_does_not_fit() -> None:
+    # 隣のセルに値があると、入らない文字を Excel は表示しない。
+    class Row(BaseModel):
+        note: Annotated[str, Layout(header="備考", width=Fill)]
+        name: Annotated[str, Layout(header="名")]
+
+    from schemaxl.core.solver import solve
+
+    name = "あ" * 10
+    width_pt = usable(PRINTABLE_WIDTH_PT - column_for(10 * 11.0))
+    fits = int(width_pt // 11)
+    rows = [{"note": "あ" * fits, "name": name}, {"note": "あ" * (fits + 1), "name": name}]
+    plan = solve(PAGE, Table(bind=Row), rows, measure=char_measure)
+    [warning] = plan.warnings  # ちょうど入る 1 件目は警告しない
+    assert (warning.kind, warning.field_name) == ("overflow", "note")
+    assert (warning.row, warning.col) == (3, 1)
+    assert "overflow を指定していない" in warning.message
+    assert warning.overage_pt == pytest.approx((fits + 1) * 11.0 - width_pt, abs=1e-4)
+    # 値は変えずに 1 行で載せる(strict=False なら、これまでと同じものを書き出す)。
+    cell = next(c for c in plan.cells if (c.row, c.col) == (3, 1))
+    assert (cell.value, cell.font_pt, cell.wrap) == ("あ" * (fits + 1), 11.0, False)
+
+
+def test_a_header_that_does_not_fit_a_fill_column_without_overflow_warns() -> None:
+    class Row(BaseModel):
+        ok: Annotated[str, Layout(header="とても長い見出し", width=Fill(min=mm(5)))]
+        name: Annotated[str, Layout(header="名")]
+
+    from schemaxl.core.solver import solve
+
+    rows = [{"ok": "", "name": "あ" * 42}]
+    plan = solve(PAGE, Table(bind=Row), rows, measure=char_measure)
+    assert [(w.kind, w.field_name, w.row) for w in plan.warnings] == [("overflow", "ok", 1)]
+
+
 def test_numbers_that_fit_in_a_wrap_column_do_not_warn() -> None:
     from schemaxl.core.solver import solve
 
@@ -903,7 +938,9 @@ def test_a_long_id_written_as_text_is_not_truncated() -> None:
 
     plan = solve(A4(margin=mm(15)), Table(bind=Row), [{"code": 12345678901234567}])
     assert plan.cells[-1].value == "12345678901234567"
-    assert [w.kind for w in plan.warnings] == ["overflow"]
+    [warning] = plan.warnings
+    assert warning.kind == "overflow"
+    assert "切り詰めができず" in warning.message
 
 
 def test_a_marker_that_does_not_fit_reports_its_own_overage() -> None:

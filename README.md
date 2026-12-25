@@ -143,7 +143,7 @@ CLI は既定の近似で文字幅を測る。`render` に `measure=` を渡す�
 | kind | 重さ | 内容 |
 | --- | --- | --- |
 | `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページか Excel の行の高さの上限(409pt)に収まらない |
-| `overflow` | error | `Shrink` の `min_pt` まで縮めても `max_length` の文字列が収まらない等 |
+| `overflow` | error | `Shrink` の `min_pt` まで縮めても `max_length` の文字列が収まらない、`overflow` の無い `Fill` 列に `max_length` の文字列が収まらない等 |
 | `truncated` | warning | 最悪ケースで `Truncate` の切り詰めが起きる |
 | `narrow_margin` | warning | 余白が 5mm より狭い、またはヘッダ / フッタの文字が用紙の端から 5mm 以内にある(機種によって欠ける) |
 | `unbounded` | warning | `max_length` の無い `str` 列・`list` 列など、表示の長さの上限が分からず検証できない列 |
@@ -228,6 +228,9 @@ class AllergyReport(Report[AllergyRow]):
   それも無ければ印字可能幅を列数で割った値。上限が無いと Auto 列は内容が 1 行で収まる幅を
   常に確保してしまい、`Wrap` / `Shrink` の出番が来ない。overflow を宣言していない列は
   切り詰める術がないので、`max` を書いても切り詰めず、従来どおり内容幅を確保する。
+- **`Fill` 列で文字が収まらないときも警告になる。** `Fill` 列の幅は内容に合わせて広がらない。`overflow` を
+  宣言していないと、文字を変えずに 1 行で書き、レイアウト警告にする(隣のセルに値があると、入らない文字は
+  Excel に表示されない)。長い文字が入りうる列には `Wrap` などを付ける。
 - **ヘッダ行もデータ行と同じ overflow 戦略を通る。** 列幅が頭打ちになったとき、ヘッダだけ
   1 行固定だと無警告で見切れるため。`Wrap` ならヘッダも折り返してヘッダ行の高さが伸び、
   `repeat_header` はその実高を毎ページ差し引く。

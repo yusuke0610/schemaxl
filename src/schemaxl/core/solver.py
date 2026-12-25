@@ -502,20 +502,25 @@ def _resolve_text(
     `wrappable=False`(数値・日付)は `Wrap` 列でも折り返さず、`Truncate` 列でも
     切り詰めない。Excel は数値を折り返さず、収まらなければ「###」と表示するうえ、
     切り詰めた数値は別の値に見えてしまうため。収まらない場合は警告を積む。
-    overflow 未宣言の列(狭い Fill 列など)でも、値がまるごと読めなくなるので同じく警告する。
+    overflow 未宣言の列(狭い Fill 列など)は、入らなくても変えずに書き、警告を積む。隣のセルに
+    値があると、Excel は入らない文字を表示しない。
     `truncatable=False` は、桁を守るため文字列で書く長い ID なども含む(折り返しはできる)。
     """
-    if (not wrappable and (column.overflow is None or isinstance(column.overflow, Wrap))) or (
+    fixed = (not wrappable and isinstance(column.overflow, Wrap)) or (
         not truncatable and isinstance(column.overflow, Truncate)
-    ):
+    )
+    if column.overflow is None or fixed:
         overage_pt = measure(text, DEFAULT_FONT_PT) - width_pt
-        unwrappable_warnings: tuple[LayoutWarning, ...] = ()
+        warnings: tuple[LayoutWarning, ...] = ()
         if overage_pt > _TOLERANCE_PT:
-            unwrappable_warnings = (
+            reason = (
+                "overflow を指定していない列の文字が、"
+                if column.overflow is None and wrappable
+                else "数値・日付は折り返し・切り詰めができず、"
+            )
+            warnings = (
                 LayoutWarning(
-                    message=(
-                        f"数値・日付は折り返し・切り詰めができず、幅 {width_pt:.1f}pt に収まらない"
-                    ),
+                    message=f"{reason}幅 {width_pt:.1f}pt に収まらない",
                     kind=WARNING_OVERFLOW,
                     field_name=column.field_name,
                     row=sheet_row,
@@ -523,11 +528,7 @@ def _resolve_text(
                     overage_pt=overage_pt,
                 ),
             )
-        return _ResolvedCell(
-            text=text, font_pt=DEFAULT_FONT_PT, wrap=False, warnings=unwrappable_warnings
-        )
-    if column.overflow is None:
-        return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False)
+        return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False, warnings=warnings)
     result = fit(text, width_pt, column.overflow, base_font_pt=DEFAULT_FONT_PT, measure=measure)
 
     warnings = _fit_warnings(
