@@ -8,12 +8,11 @@
 
 from __future__ import annotations
 
-import string
 from dataclasses import dataclass
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 from schemaxl.core.units import Length, mm
-from schemaxl.core.values import check_text
+from schemaxl.core.values import check_text, parse_template
 
 Orientation = Literal["portrait", "landscape"]
 
@@ -91,16 +90,8 @@ def parse_page_text(text: str) -> list[tuple[str, PageField | None]]:
     if any(char in text for char in "\t\n\r"):
         # openpyxl が "_x000a_" のように書き、LibreOffice ではその文字のまま印字される。
         raise ValueError("改行とタブは使えない(1 行で書く)")
-    try:
-        parts = list(string.Formatter().parse(text))
-    except ValueError as error:
-        raise ValueError("波かっこの対応が取れていない(文字として書くなら {{ / }})") from error
-    parsed: list[tuple[str, PageField | None]] = []
-    for literal, name, spec, conversion in parts:
-        if name is not None and (name not in get_args(PageField) or spec or conversion):
-            raise ValueError("差し込めるのは {page}(ページ番号)と {pages}(総ページ数)だけ")
-        parsed.append((literal, name))  # type: ignore[arg-type]
-    return parsed
+    parsed = parse_template(text, {"page": "ページ番号", "pages": "総ページ数"})
+    return cast(list[tuple[str, PageField | None]], parsed)
 
 
 def _check_page_text(value: Any, name: str) -> None:

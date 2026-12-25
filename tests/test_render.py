@@ -7,13 +7,14 @@ test_solver.py が担うので、ここでは入力契約(dict / Sequence / 検�
 """
 
 import warnings
+from datetime import date, datetime
 from typing import Annotated
 
 import pytest
 from openpyxl import load_workbook
 from pydantic import BaseModel, Field, ValidationError, create_model
 
-from schemaxl import PlacementPlan
+from schemaxl import KeyValue, PlacementPlan, Text
 from schemaxl.core.errors import LayoutError, SchemaxlWarning
 from schemaxl.core.model import Auto, Layout, Report, Table
 from schemaxl.core.overflow import Shrink, Truncate, Wrap
@@ -347,3 +348,38 @@ def test_formula_like_input_is_rendered_as_text_in_header_and_body(tmp_path) -> 
         ("=2+2", "s"),
         (5, "n"),
     ]
+
+
+def test_render_stacks_the_blocks_around_the_table(tmp_path) -> None:
+    class Info(BaseModel):
+        issued: Annotated[date, Layout(header="発行日")]
+
+    class Meal(BaseModel):
+        name: Annotated[str, Layout(header="児童名")]
+        meals: Annotated[int, Layout(header="食数", total="sum")]
+
+    class MealReport(Report[Meal]):
+        page = A4(margin=mm(15))
+        body = (
+            Text("給食の一覧", bold=True),
+            KeyValue(Info),
+            Table(total_label="合計"),
+            Text("計 {count} 名"),
+        )
+
+    path = tmp_path / "report.xlsx"
+    MealReport.render([("山田", 2), ("佐藤", 3)], path, info={"issued": date(2026, 9, 11)})
+
+    ws = load_workbook(path).active
+    assert [[cell.value for cell in row] for row in ws.iter_rows(max_col=2)] == [
+        ["給食の一覧", None],
+        ["発行日", datetime.fromisoformat("2026-09-11T00:00:00")],
+        ["児童名", "食数"],
+        ["山田", 2],
+        ["佐藤", 3],
+        ["合計", 5],
+        ["計 2 名", None],
+    ]
+    assert {str(merged) for merged in ws.merged_cells.ranges} == {"A1:B1", "B2:C2", "A7:B7"}
+    assert ws["A1"].font.bold
+    assert ws.print_title_rows == "$3:$3"  # 表題ではなく、表の見出しを繰り返す

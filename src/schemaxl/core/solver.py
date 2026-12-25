@@ -12,10 +12,11 @@ PlacementPlan を構築する。**副作用を持たない純粋関数群**と�
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
+from schemaxl.core.block import Block, KeyValue, Spacer, Text
 from schemaxl.core.errors import (
     WARNING_NARROW_MARGIN,
     WARNING_OVERFLOW,
@@ -24,10 +25,20 @@ from schemaxl.core.errors import (
     LayoutWarning,
 )
 from schemaxl.core.model import Auto as AutoWidth
-from schemaxl.core.model import Column, Table, cell_value, columns_of
+from schemaxl.core.model import (
+    Body,
+    Column,
+    Table,
+    cell_value,
+    columns_of,
+    key_value_columns,
+    parse_body,
+    total_value,
+)
 from schemaxl.core.model import Fill as FillWidth
 from schemaxl.core.overflow import (
     DEFAULT_FONT_PT,
+    FitResult,
     TextMeasurer,
     Truncate,
     Wrap,
@@ -40,6 +51,7 @@ from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, P
 from schemaxl.core.style import (
     DEFAULT_LINE_HEIGHT,
     DEFAULT_VALIGN,
+    BorderStyle,
     HeaderStyle,
     check_line_height,
     check_table_style,
@@ -214,30 +226,41 @@ def _fill_min_pt(width: FillWidth) -> float:
     return width.min.to_pt() if width.min is not None else MIN_COLUMN_WIDTH_PT
 
 
-def _cell_value(column: Column, row: Any, row_index: int) -> CellValue:
+def _cell_value(column: Column, row: Any, sheet_row: int) -> CellValue:
     """1 セルの値を得る。Excel に書けない値なら、シート上の位置を添えて ValueError にする。"""
     try:
         return cell_value(column, row)
     except ValueError as error:
-        place = f"行 {row_index + 2} / 列 {column.index + 1}"
+        place = f"行 {sheet_row} / 列 {column.index + 1}"
         raise ValueError(f"{place}: {error}") from error
 
 
-def usable_width_pt(column_width_pt: float) -> float:
+def usable_width_pt(*column_widths_pt: float) -> float:
     """列幅のうち、文字が収まるかの判定に使う幅 pt(セルの余白を除く)。
 
+    複数の列幅を渡すと、それらを結合したセルの幅になる。
     内容ぴったりに決めた列が、換算の丸め誤差で「収まらない」にならないよう許容量を足す。
     """
-    return column_to_content_width(column_width_pt) + _TOLERANCE_PT
+    return column_to_content_width(*column_widths_pt) + _TOLERANCE_PT
 
 
-def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) -> float:
-    """列の内容(ヘッダ + 全行)を折り返さずに描くのに要る列幅 pt(セルの余白を含む)。
+def _content_width_pt(
+    column: Column,
+    rows: list[Any],
+    measure: TextMeasurer,
+    *,
+    labels: Sequence[str],
+    header_row: int,
+) -> float:
+    """列の内容(ヘッダ + 全行 + 合計)を折り返さずに描くのに要る列幅 pt(セルの余白を含む)。
 
     `Wrap` 列では文字列中の改行で行が分かれるので、いちばん長い行で測る。それ以外の列では
     Excel が改行を無視して 1 行で表示するので、全体で測る。値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
     """
-    texts = [column.header, *(_cell_value(column, row, n).display for n, row in enumerate(rows))]
+    values = [_cell_value(column, row, n) for n, row in enumerate(rows, start=header_row + 1)]
+    if column.total is not None:
+        values.append(total_value(column, rows))
+    texts = [column.header, *labels, *(value.display for value in values)]
     if isinstance(column.overflow, Wrap):
         texts = [line for text in texts for line in paragraphs(text)]
     return content_to_column_width(max(measure(text, DEFAULT_FONT_PT) for text in texts))
@@ -249,8 +272,13 @@ def resolve_column_widths(
     page: Page,
     *,
     measure: TextMeasurer = default_measure,
+    labels: Sequence[str] = (),
+    header_row: int = 1,
 ) -> dict[int, float]:
     """各列の幅を pt で決定する(Auto / Fill と min 下限を解決)。
+
+    `labels` は 1 列目に書く、データ以外の文字列(`KeyValue` の項目名)。`header_row` は
+    ヘッダのシート行(エラーの文面に使う)。
 
     幅はセルの余白を含む列全体の幅。文字を置ける幅は `usable_width_pt` で求める。
 
@@ -280,7 +308,10 @@ def resolve_column_widths(
             cap_pt = _auto_cap_pt(
                 column.width, column.overflow is not None, printable_width, len(columns)
             )
-        content_pt = _content_width_pt(column, rows, measure)
+        first_labels = (*labels, table.total_label or "") if column.index == 0 else ()
+        content_pt = _content_width_pt(
+            column, rows, measure, labels=first_labels, header_row=header_row
+        )
         if cap_pt is not None:
             content_pt = min(content_pt, cap_pt)
         width = max(min_pt, content_pt)
@@ -331,24 +362,24 @@ def resolve_row_heights(
     column_widths: dict[int, float],
     *,
     measure: TextMeasurer = default_measure,
+    header_row: int = 1,
 ) -> dict[int, float]:
     """overflow 戦略(Wrap / Shrink)を適用して各行の高さを決定する。
 
     キーはデータ行のインデックス(0 始まり)。行高は行内セルの高さの最大値。
     """
     columns = _columns(table)
-    heights: dict[int, float] = {}
-    for row_index, row in enumerate(rows):
-        heights[row_index] = max(
-            (
-                _resolved_cell(
-                    col, _cell_value(col, row, row_index), 0, column_widths[col.index], measure
-                ).height_pt(table.line_height)
-                for col in columns
-            ),
-            default=DEFAULT_FONT_PT * table.line_height,
-        )
-    return heights
+    return {
+        row_index: _table_row(
+            table,
+            columns,
+            [_cell_value(column, row, header_row + 1 + row_index) for column in columns],
+            header_row + 1 + row_index,
+            column_widths,
+            measure,
+        ).height_pt
+        for row_index, row in enumerate(rows)
+    }
 
 
 def _check_row_height(height_pt: float, name: str, *, row: int | None = None) -> None:
@@ -369,6 +400,8 @@ def resolve_page_breaks(
     page: Page,
     *,
     header_height_pt: float | None = None,
+    before_pt: float = 0.0,
+    names: Mapping[int, str] | None = None,
 ) -> list[int]:
     """`break_inside="avoid_row"` を尊重して改ページ位置を決定する。
 
@@ -380,6 +413,11 @@ def resolve_page_breaks(
     1 行だけでページに収まらない場合は LayoutError(仕様決定3)。ヘッダだけで収まらない場合も同じ。
     ページに収まっても、Excel の行の高さの上限を超える行は LayoutError。
 
+    `before_pt` は表の前のブロックの高さ。1 ページ目だけに載る。表の前のブロック・ヘッダ・
+    最初のデータ行は必ず同じページに置き、置けなければ LayoutError(表題だけのページを作らない)。
+    `row_heights` にはデータ行に続けて、合計行と表の後のブロックの行も渡せる。その行は
+    `names` に呼び名を入れる(データの行番号で呼ばないため)。
+
     `break_inside` は現在 "avoid_row" しか取れない。`Table` は生成時に他の値を拒否するが、
     可変なので生成後に書き換えられうる。黙って avoid_row として扱わないよう、ここでも拒否する。
     """
@@ -389,10 +427,12 @@ def resolve_page_breaks(
     header_pt = (
         _header_height_pt(table.line_height) if header_height_pt is None else header_height_pt
     )
-    if header_pt > printable_height:
-        overage = header_pt - printable_height
+    names = names if names is not None else {}
+    overage = before_pt + header_pt - printable_height
+    if overage > 0:
+        name = "表の前のブロックとヘッダ" if before_pt > 0 else "ヘッダ"
         raise LayoutError(
-            f"ヘッダの高さ {header_pt:.1f}pt がページ印字可能高 {printable_height:.1f}pt "
+            f"{name}の高さ {before_pt + header_pt:.1f}pt がページ印字可能高 {printable_height:.1f}pt "
             f"を {overage:.1f}pt 超過",
             overage_pt=overage,
         )
@@ -401,19 +441,30 @@ def resolve_page_breaks(
 
     breaks: list[int] = []
     # ヘッダは常に 1 ページ目にある。繰り返さない場合は 1 ページ目だけ使用済みとして数える。
-    used = 0.0 if table.repeat_header else header_pt
+    used = before_pt + (0.0 if table.repeat_header else header_pt)
     for row_index in sorted(row_heights):
         height = row_heights[row_index]
+        name = names.get(row_index, f"行 {row_index}")
+        data_row = None if row_index in names else row_index
         if height > available:
             overage = height - available
             raise LayoutError(
-                f"行 {row_index} の高さ {height:.1f}pt がページ印字可能高 "
+                f"{name} の高さ {height:.1f}pt がページ印字可能高 "
                 f"{available:.1f}pt を {overage:.1f}pt 超過",
                 overage_pt=overage,
-                row=row_index,
+                row=data_row,
             )
-        _check_row_height(height, f"行 {row_index} ", row=row_index)
-        if used > 0.0 and used + height > available:
+        _check_row_height(height, f"{name} ", row=data_row)
+        overage = used + height - available
+        if used > 0.0 and overage > 0.0:
+            if before_pt > 0 and data_row == 0:
+                raise LayoutError(
+                    f"{name} の高さ {height:.1f}pt が、表の前のブロックとヘッダを置いた残り "
+                    f"{available - used:.1f}pt を {overage:.1f}pt 超過"
+                    "(表の前のブロックと最初の行は同じページに置く)",
+                    overage_pt=overage,
+                    row=data_row,
+                )
             breaks.append(row_index)
             used = 0.0
         used += height
@@ -439,13 +490,13 @@ def _resolve_text(
     column: Column,
     text: str,
     sheet_row: int,
-    column_width_pt: float,
+    width_pt: float,
     measure: TextMeasurer,
     *,
     wrappable: bool = True,
     truncatable: bool = True,
 ) -> _ResolvedCell:
-    """文字列を列幅に収めた結果(表示文字列・フォント・折り返し・行数・警告)を返す。
+    """文字列を幅 `width_pt` に収めた結果(表示文字列・フォント・折り返し・行数・警告)を返す。
 
     ヘッダ行もデータ行も同じ経路を通す。ヘッダだけ戦略を適用しないと、列幅が
     頭打ちになったときにヘッダが無警告で見切れる。
@@ -456,7 +507,6 @@ def _resolve_text(
     overflow 未宣言の列(狭い Fill 列など)でも、値がまるごと読めなくなるので同じく警告する。
     `truncatable=False` は、桁を守るため文字列で書く長い ID なども含む(折り返しはできる)。
     """
-    width_pt = usable_width_pt(column_width_pt)
     if (not wrappable and (column.overflow is None or isinstance(column.overflow, Wrap))) or (
         not truncatable and isinstance(column.overflow, Truncate)
     ):
@@ -482,25 +532,13 @@ def _resolve_text(
         return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False)
     result = fit(text, width_pt, column.overflow, base_font_pt=DEFAULT_FONT_PT, measure=measure)
 
-    # fit は「収まらなかった」ことをメッセージで返すだけで座標を知らない。
-    # ここで行・列・フィールド名と超過量を付けて構造化する。
-    overage_pt = measure(text, result.font_pt) - width_pt
-    # 収まらなかったのは表示する文字列(省略記号だけが残った場合はその記号)。
-    shown_overage_pt = max(measure(line, result.font_pt) for line in result.lines) - width_pt
-    warnings = tuple(
-        LayoutWarning(
-            message=message,
-            kind=WARNING_OVERFLOW,
-            field_name=column.field_name,
-            row=sheet_row,
-            col=column.index + 1,
-            overage_pt=shown_overage_pt if shown_overage_pt > 0 else None,
-        )
-        for message in result.warnings
+    warnings = _fit_warnings(
+        result, width_pt, measure, field_name=column.field_name, row=sheet_row, col=column.index + 1
     )
     # 切り詰めは宣言どおりの結果だが、情報が失われるので黙らせない。
     shown = text
     if result.truncated:
+        overage_pt = measure(text, result.font_pt) - width_pt
         shown = result.lines[0]
         warnings += (
             LayoutWarning(
@@ -521,137 +559,437 @@ def _resolve_text(
     )
 
 
+def _fit_warnings(
+    result: FitResult,
+    width_pt: float,
+    measure: TextMeasurer,
+    *,
+    field_name: str | None,
+    row: int,
+    col: int,
+) -> tuple[LayoutWarning, ...]:
+    """`fit` の警告を構造化する。fit は「収まらなかった」ことを文面で返すだけで座標を知らない。"""
+    # 収まらなかったのは表示する文字列(省略記号だけが残った場合はその記号)。
+    overage_pt = max(measure(line, result.font_pt) for line in result.lines) - width_pt
+    return tuple(
+        LayoutWarning(
+            message=message,
+            kind=WARNING_OVERFLOW,
+            field_name=field_name,
+            row=row,
+            col=col,
+            overage_pt=overage_pt if overage_pt > 0 else None,
+        )
+        for message in result.warnings
+    )
+
+
 def _resolved_cell(
     column: Column,
     value: CellValue,
     sheet_row: int,
-    column_width_pt: float,
+    width_pt: float,
     measure: TextMeasurer,
 ) -> _ResolvedCell:
-    """データセル 1 つを列幅に収めた結果を返す。表示文字列(書式適用後)で判定する。"""
+    """データセル 1 つを幅に収めた結果を返す。表示文字列(書式適用後)で判定する。"""
     return _resolve_text(
         column,
         value.display,
         sheet_row,
-        column_width_pt,
+        width_pt,
         measure,
         wrappable=value.wrappable,
         truncatable=value.truncatable,
     )
 
 
+@dataclass(frozen=True)
+class _SheetRow:
+    """配置の決まったシートの 1 行。"""
+
+    height_pt: float
+    cells: tuple[CellPlacement, ...] = ()
+    warnings: tuple[LayoutWarning, ...] = ()
+
+
+def _value_cell(
+    column: Column,
+    value: CellValue,
+    resolved: _ResolvedCell,
+    sheet_row: int,
+    *,
+    font: str | None,
+    border: BorderStyle | None = None,
+    col_span: int = 1,
+) -> CellPlacement:
+    """値を書くセル(データ・合計・`KeyValue` の値)の配置。"""
+    return CellPlacement(
+        row=sheet_row,
+        col=column.index + 1,
+        col_span=col_span,
+        # 型を保った値(表示文字列ではない)と、その解読・表示に要る情報。
+        # 文字列だけは overflow 戦略で変わりうる(Truncate の切り詰め)ので、
+        # 確定した表示文字列を書く。
+        value=(resolved.text if value.kind == "text" and value.value is not None else value.value),
+        value_kind=value.kind,
+        number_format=value.number_format,
+        font_pt=resolved.font_pt,
+        font_name=font,
+        wrap=resolved.wrap,
+        bold=column.bold,
+        align=column.align,
+        valign=column.valign or DEFAULT_VALIGN,
+        border=border,
+    )
+
+
+def _table_row(
+    table: Table,
+    columns: list[Column],
+    values: list[CellValue],
+    sheet_row: int,
+    column_widths: dict[int, float],
+    measure: TextMeasurer,
+) -> _SheetRow:
+    """表の 1 行(データ行か合計行)。行の高さは行内のセルの高さの最大値。"""
+    resolved = [
+        _resolved_cell(
+            column, value, sheet_row, usable_width_pt(column_widths[column.index]), measure
+        )
+        for column, value in zip(columns, values)
+    ]
+    return _SheetRow(
+        height_pt=max(
+            (cell.height_pt(table.line_height) for cell in resolved),
+            default=DEFAULT_FONT_PT * table.line_height,
+        ),
+        cells=tuple(
+            _value_cell(column, value, cell, sheet_row, font=table.font, border=table.border)
+            for column, value, cell in zip(columns, values, resolved)
+        ),
+        warnings=tuple(warning for cell in resolved for warning in cell.warnings),
+    )
+
+
+def _total_values(table: Table, columns: list[Column], rows: list[Any]) -> list[CellValue] | None:
+    """合計行の値。どの列にも `total` が無ければ合計行は作らない。"""
+    if all(column.total is None for column in columns):
+        if table.total_label is not None:
+            raise ValueError('total_label には、Layout(total="sum") を付けた列が要る')
+        return None
+    if table.total_label is not None and columns[0].total is not None:
+        raise ValueError("1 列目に total を付けると、total_label を書く場所が無い")
+    empty, label = CellValue(None, "text", None, ""), table.total_label
+    first = CellValue(label, "text", None, label) if label is not None else empty
+    return [
+        total_value(column, rows) if column.total is not None else (first if n == 0 else empty)
+        for n, column in enumerate(columns)
+    ]
+
+
+@dataclass(frozen=True)
+class BlockWidths:
+    """表の外のブロックが使える列の幅 pt。"""
+
+    # 表の各列の幅。
+    columns: tuple[float, ...]
+    # 表の右に残る幅。0 なら、表が印字幅を使い切っている。
+    spare_pt: float = 0.0
+
+    @classmethod
+    def of(cls, column_widths: dict[int, float], page: Page) -> BlockWidths:
+        columns = tuple(width for _, width in sorted(column_widths.items()))
+        spare_pt = page.printable_size_pt()[0] - sum(columns)
+        return cls(columns, spare_pt if spare_pt > _TOLERANCE_PT else 0.0)
+
+    def span(self, first: int, needed_pt: float) -> tuple[float, ...]:
+        """幅 `needed_pt` の文字を `first` 列目(0 始まり)から書くのに使う列の幅。
+
+        表の右端までに入りきらないときだけ、表の右の空きも使う。狭い表に付けた表題や日付が、
+        空きがあるのに折り返したり見切れたりするのを防ぐ。
+        """
+        columns = self.columns[first:]
+        if not columns and column_to_content_width(self.spare_pt) <= 0.0:
+            raise LayoutError("KeyValue の値を書く列が無い(2 列以上の表が要る)")
+        if self.spare_pt and (not columns or needed_pt > usable_width_pt(*columns)):
+            return (*columns, self.spare_pt)
+        return columns
+
+
+def _text_row(
+    block: Text,
+    sheet_row: int,
+    widths: BlockWidths,
+    table: Table,
+    count: int,
+    measure: TextMeasurer,
+) -> _SheetRow:
+    """`Text` の行。表の幅に結合したセルに、折り返して書く。"""
+    text = block.shown(count)
+    columns = widths.span(0, max(measure(line, block.font_pt) for line in paragraphs(text)))
+    width_pt = usable_width_pt(*columns)
+    result = fit(text, width_pt, Wrap(), base_font_pt=block.font_pt, measure=measure)
+    cell = CellPlacement(
+        row=sheet_row,
+        col=1,
+        col_span=len(columns),
+        value=text,
+        font_pt=block.font_pt,
+        font_name=table.font,
+        wrap=True,
+        bold=block.bold,
+        align=block.align,
+    )
+    return _SheetRow(
+        height_pt=result.line_count * block.font_pt * table.line_height,
+        cells=(cell,),
+        warnings=_fit_warnings(result, width_pt, measure, field_name=None, row=sheet_row, col=1),
+    )
+
+
+def _key_value_rows(
+    block: KeyValue,
+    first_row: int,
+    widths: BlockWidths,
+    table: Table,
+    info: Any,
+    measure: TextMeasurer,
+) -> list[_SheetRow]:
+    """`KeyValue` の行。項目名は 1 列目、値は残りの列を結合したセルに書く。"""
+    placed: list[_SheetRow] = []
+    for sheet_row, column in enumerate(key_value_columns(block), start=first_row):
+        label = _resolve_text(
+            replace(column, index=0, overflow=Wrap()),
+            column.header,
+            sheet_row,
+            usable_width_pt(widths.columns[0]),
+            measure,
+        )
+        value = _cell_value(column, info, sheet_row)
+        # 折り返す値は、最も長い 1 行が入れば足りる。
+        lines = paragraphs(value.display) if isinstance(column.overflow, Wrap) else [value.display]
+        columns = widths.span(1, max(measure(line, DEFAULT_FONT_PT) for line in lines))
+        resolved = _resolved_cell(column, value, sheet_row, usable_width_pt(*columns), measure)
+        placed.append(
+            _SheetRow(
+                height_pt=max(cell.height_pt(table.line_height) for cell in (label, resolved)),
+                cells=(
+                    CellPlacement(
+                        row=sheet_row,
+                        col=1,
+                        value=label.text,
+                        font_pt=label.font_pt,
+                        font_name=table.font,
+                        wrap=label.wrap,
+                        valign=column.valign or DEFAULT_VALIGN,
+                    ),
+                    _value_cell(
+                        column,
+                        value,
+                        resolved,
+                        sheet_row,
+                        font=table.font,
+                        col_span=len(columns),
+                    ),
+                ),
+                warnings=(*label.warnings, *resolved.warnings),
+            )
+        )
+    return placed
+
+
+def _block_rows(
+    blocks: Sequence[Block],
+    first_row: int,
+    widths: BlockWidths,
+    table: Table,
+    count: int,
+    info: Any,
+    measure: TextMeasurer,
+) -> list[_SheetRow]:
+    """表の前(後)のブロックを、上から順にシートの行へ割り付ける。"""
+    placed: list[_SheetRow] = []
+    for block in blocks:
+        sheet_row = first_row + len(placed)
+        if isinstance(block, Text):
+            placed.append(_text_row(block, sheet_row, widths, table, count, measure))
+        elif isinstance(block, Spacer):
+            placed.append(_SheetRow(height_pt=block.height.to_pt()))
+        elif isinstance(block, KeyValue):
+            placed += _key_value_rows(block, sheet_row, widths, table, info, measure)
+        else:
+            raise TypeError(f"未知のブロック: {block!r}")
+    return placed
+
+
+def row_count(blocks: Sequence[Block]) -> int:
+    """表の前(後)のブロックが使うシートの行数。"""
+    return sum(len(key_value_columns(b)) if isinstance(b, KeyValue) else 1 for b in blocks)
+
+
+def resolve_key_value_heights(
+    block: KeyValue,
+    info: Any,
+    widths: BlockWidths,
+    table: Table,
+    *,
+    measure: TextMeasurer = default_measure,
+) -> list[float]:
+    """`KeyValue` の各項目の行の高さ pt。"""
+    rows = _key_value_rows(block, 1, widths, table, info, measure)
+    return [placed.height_pt for placed in rows]
+
+
+def resolve_header_height(
+    table: Table,
+    column_widths: dict[int, float],
+    *,
+    header_row: int = 1,
+    measure: TextMeasurer = default_measure,
+) -> float:
+    """ヘッダ行の高さ pt。`column_widths` は `resolve_column_widths` の結果。"""
+    headers = _resolve_headers(_columns(table), column_widths, header_row, measure)
+    return _header_height_pt(table.line_height, headers)
+
+
+def _resolve_headers(
+    columns: list[Column], column_widths: dict[int, float], header_row: int, measure: TextMeasurer
+) -> list[_ResolvedCell]:
+    """ヘッダを、データ行と同じ経路で列幅に収める。"""
+    return [
+        _resolve_text(
+            column, column.header, header_row, usable_width_pt(column_widths[column.index]), measure
+        )
+        for column in columns
+    ]
+
+
+def key_value_labels(body: Body) -> list[str]:
+    """1 列目に書く `KeyValue` の項目名。1 列目の幅を決めるのに使う。"""
+    block = body.key_value
+    return [column.header for column in key_value_columns(block)] if block is not None else []
+
+
 def solve(
     page: Page,
-    table: Table,
+    body: Body | Table | Sequence[Block],
     rows: list[Any],
     *,
+    info: Any = None,
     measure: TextMeasurer = default_measure,
     sheet_name: str | None = None,
 ) -> PlacementPlan:
     """制約解決のエントリポイント。PlacementPlan を返す純粋関数。
 
-    列幅・行高・改ページを解決し、シート座標(1 始まり。1 行目ヘッダ、2 行目以降データ)
-    へ写して PlacementPlan を組み立てる。幅は Excel 列幅単位、高さは pt へ変換して載せる。
+    列幅・行高・改ページを解決し、シート座標(1 始まり)へ写して PlacementPlan を組み立てる。
+    シートには、表の前のブロック・ヘッダ・データ・合計行・表の後のブロックの順に積む。
+    幅は Excel 列幅単位、高さは pt へ変換して載せる。`info` は `KeyValue` に書く値。
     `sheet_name` はそのまま plan に載せる(backend が自分で決めないように)。
     """
+    body = body if isinstance(body, Body) else parse_body(body)
+    table = body.table
     # Table は生成後に書き換えられるので、宣言時の検査をここでも通す。
     check_table_style(table.header_style, table.border, table.font)
     check_line_height(table.line_height)
     columns = _columns(table)
-    column_widths_pt = resolve_column_widths(table, rows, page, measure=measure)
-    row_heights_pt = resolve_row_heights(table, rows, column_widths_pt, measure=measure)
+    if body.blocks != (table,) and not columns:
+        raise LayoutError("表に列が無く、ほかのブロックを置く幅が決まらない")
 
-    # ヘッダもデータ行と同じ経路で列幅に収める。改ページはヘッダの実高に依存する
-    # (repeat_header で毎ページ差し引くため)ので、先に解決しておく。
-    header_row = 1
-    headers = [
-        _resolve_text(column, column.header, header_row, column_widths_pt[column.index], measure)
-        for column in columns
-    ]
+    header_row = 1 + row_count(body.before)
+    first_data_row = header_row + 1
+    column_widths_pt = resolve_column_widths(
+        table,
+        rows,
+        page,
+        measure=measure,
+        labels=key_value_labels(body),
+        header_row=header_row,
+    )
+    widths = [column_widths_pt[column.index] for column in columns]
+
+    block_widths = BlockWidths.of(column_widths_pt, page)
+    before = _block_rows(body.before, 1, block_widths, table, len(rows), info, measure)
+    for sheet_row, placed in enumerate(before, start=1):
+        _check_row_height(placed.height_pt, f"シートの {sheet_row} 行目")
+
+    # 改ページはヘッダの実高に依存する(repeat_header で毎ページ差し引くため)ので、
+    # 先に解決しておく。
+    headers = _resolve_headers(columns, column_widths_pt, header_row, measure)
     header_height_pt = _header_height_pt(table.line_height, headers)
 
-    data_breaks = resolve_page_breaks(
-        table, row_heights_pt, page, header_height_pt=header_height_pt
+    # ヘッダより下の行。データ行、合計行、表の後のブロックの順。
+    row_values = [
+        [_cell_value(column, row, sheet_row) for column in columns]
+        for sheet_row, row in enumerate(rows, start=first_data_row)
+    ]
+    totals = _total_values(table, columns, rows)
+    if totals is not None:
+        row_values.append(totals)
+    below = [
+        _table_row(table, columns, values, sheet_row, column_widths_pt, measure)
+        for sheet_row, values in enumerate(row_values, start=first_data_row)
+    ]
+    below += _block_rows(
+        body.after, first_data_row + len(below), block_widths, table, len(rows), info, measure
     )
 
-    plan = PlacementPlan(
-        header_rows=1 if table.repeat_header else 0,
-        page=_page_setup(page, len(data_breaks) + 1, measure),
-        sheet_name=sheet_name,
-        warnings=narrow_margin_warnings(page),
+    breaks = resolve_page_breaks(
+        table,
+        {n: placed.height_pt for n, placed in enumerate(below)},
+        page,
+        header_height_pt=header_height_pt,
+        before_pt=sum(placed.height_pt for placed in before),
+        names={n: f"シートの {first_data_row + n} 行目" for n in range(len(rows), len(below))},
     )
 
     # ヘッダ行。位置の指定が無ければ、その列のデータに揃える。
     header_style = table.header_style if table.header_style is not None else HeaderStyle()
-    for column, header in zip(columns, headers):
-        plan.warnings.extend(header.warnings)
-        plan.cells.append(
+    header = _SheetRow(
+        height_pt=header_height_pt,
+        cells=tuple(
             CellPlacement(
                 row=header_row,
                 col=column.index + 1,
-                value=header.text,
-                font_pt=header.font_pt,
+                value=resolved.text,
+                font_pt=resolved.font_pt,
                 font_name=table.font,
-                wrap=header.wrap,
+                wrap=resolved.wrap,
                 bold=header_style.bold,
                 align=header_style.align or column.align,
                 valign=header_style.valign or column.valign or DEFAULT_VALIGN,
                 background=header_style.background,
                 border=table.border,
             )
-        )
-    plan.row_heights[header_row] = pt_to_excel_row_height(header_height_pt)
+            for column, resolved in zip(columns, headers)
+        ),
+        warnings=tuple(warning for resolved in headers for warning in resolved.warnings),
+    )
 
-    # データ行。
-    for data_index, row in enumerate(rows):
-        sheet_row = data_index + 2
-        plan.row_heights[sheet_row] = pt_to_excel_row_height(row_heights_pt[data_index])
-        for column in columns:
-            value = _cell_value(column, row, data_index)
-            resolved = _resolved_cell(
-                column, value, sheet_row, column_widths_pt[column.index], measure
-            )
-            plan.warnings.extend(resolved.warnings)
-            plan.cells.append(
-                CellPlacement(
-                    row=sheet_row,
-                    col=column.index + 1,
-                    # 型を保った値(表示文字列ではない)と、その解読・表示に要る情報。
-                    # 文字列だけは overflow 戦略で変わりうる(Truncate の切り詰め)ので、
-                    # 確定した表示文字列を書く。
-                    value=(
-                        resolved.text
-                        if value.kind == "text" and value.value is not None
-                        else value.value
-                    ),
-                    value_kind=value.kind,
-                    number_format=value.number_format,
-                    font_pt=resolved.font_pt,
-                    font_name=table.font,
-                    wrap=resolved.wrap,
-                    bold=column.bold,
-                    align=column.align,
-                    valign=column.valign or DEFAULT_VALIGN,
-                    border=table.border,
-                )
-            )
+    plan = PlacementPlan(
+        header_rows=1 if table.repeat_header else 0,
+        header_first_row=header_row,
+        page=_page_setup(page, len(breaks) + 1, measure),
+        sheet_name=sheet_name,
+        page_breaks=[PageBreak(before_row=first_data_row + n) for n in breaks],
+        column_widths={
+            column.index + 1: pt_to_excel_column_width(width)
+            for column, width in zip(columns, widths)
+        },
+        warnings=narrow_margin_warnings(page),
+    )
+    sheet = [*before, header, *below]
+    for sheet_row, placed in enumerate(sheet, start=1):
+        plan.cells.extend(placed.cells)
+        plan.warnings.extend(placed.warnings)
+        plan.row_heights[sheet_row] = pt_to_excel_row_height(placed.height_pt)
 
-    # 列幅を Excel 単位へ。座標は 1 始まり列。
-    for column in columns:
-        plan.column_widths[column.index + 1] = pt_to_excel_column_width(
-            column_widths_pt[column.index]
-        )
-
-    # 改ページ位置をシート行へ変換(データ行 index → シート行)。
-    plan.page_breaks = [PageBreak(before_row=data_index + 2) for data_index in data_breaks]
-
-    # 印刷範囲はヘッダ行 + 全データ行 × 全列。列が無ければ指定しない。
+    last_col = max((cell.col + cell.col_span - 1 for cell in plan.cells), default=0)
+    if last_col > len(columns):
+        plan.column_widths[last_col] = pt_to_excel_column_width(block_widths.spare_pt)
+    # 印刷範囲はすべての行 × 使っている列。列が無ければ指定しない。
     if columns:
         plan.print_area = CellRange(
-            first_row=header_row,
-            first_col=1,
-            last_row=header_row + len(rows),
-            last_col=len(columns),
+            first_row=1, first_col=1, last_row=len(sheet), last_col=last_col
         )
 
     return plan

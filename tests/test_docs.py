@@ -185,7 +185,9 @@ def test_page_and_table_options_are_listed() -> None:
 
     text = _docs(
         Row,
-        Page(size=B5, orientation="landscape", margin=Margin(top=mm(20), left=mm(10)), header="秘"),
+        Page(
+            size=B5, orientation="landscape", margin=Margin(top=mm(20), left=mm(10)), header="秘|A"
+        ),
         Table(
             repeat_header=False,
             header_style=HeaderStyle(align="center", valign="bottom", bold=True),
@@ -196,7 +198,7 @@ def test_page_and_table_options_are_listed() -> None:
     for line in (
         "- 用紙: B5 横",
         "- 余白: 上 20mm、右 0mm、下 0mm、左 10mm",
-        "- ヘッダ: `秘`",
+        "- ヘッダ: `秘|A`",
         "- 見出し行: 最初のページだけ",
         "- 見出し行の書式: 横: 中央、縦: 下、太字",
         "- フォント: 游ゴシック",
