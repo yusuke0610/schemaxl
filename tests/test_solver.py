@@ -14,7 +14,7 @@ import math
 import traceback
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 from pydantic import BaseModel
@@ -30,6 +30,9 @@ from schemaxl.core.units import mm, pt
 PRINTABLE_WIDTH_PT = mm(210).to_pt() - 2 * mm(15).to_pt()
 PAGE = A4(orientation="portrait", margin=mm(15))
 
+
+# 1 行の高さ(フォントサイズ比)。Excel の標準の行は 11pt の文字で 15pt。
+LINE_HEIGHT = 15 / 11
 
 # 列幅のうち文字を置ける幅。画面では 1 単位が 7px に丸められ、印刷時(数字の本来の幅)より
 # 狭くなる。全体の px は切り捨てられ、さらに左右の余白と枠線で 5px 減る。
@@ -260,7 +263,7 @@ def test_width_subclasses_share_a_common_base() -> None:
 
 
 def test_wrap_row_height_reflects_wrapped_line_count() -> None:
-    from schemaxl.core.solver import LINE_HEIGHT_FACTOR, resolve_row_heights
+    from schemaxl.core.solver import resolve_row_heights
 
     class Row(BaseModel):
         name: Annotated[str, Layout(header="名", width=Auto(), overflow=Wrap())]
@@ -268,7 +271,7 @@ def test_wrap_row_height_reflects_wrapped_line_count() -> None:
     table = Table(bind=Row)
     # 幅 30pt。char_measure・font 11pt では 1 行 2 文字。5 文字 → 3 行。
     heights = resolve_row_heights(table, [{"name": "あいうえお"}], {0: 30.0}, measure=char_measure)
-    assert heights[0] == pytest.approx(3 * 11.0 * LINE_HEIGHT_FACTOR)
+    assert heights[0] == pytest.approx(3 * 11.0 * LINE_HEIGHT)
 
 
 def test_wrap_in_an_auto_column_actually_increases_the_row_height() -> None:
@@ -283,11 +286,11 @@ def test_wrap_in_an_auto_column_actually_increases_the_row_height() -> None:
     widths = resolve_column_widths(table, rows, PAGE, measure=char_measure)
     heights = resolve_row_heights(table, rows, widths, measure=char_measure)
     # 幅 30mm のうち文字を置けるのは 75.75pt。11pt の文字は 6 文字ぶんで、40 文字なら 7 行。
-    assert heights[0] == pytest.approx(7 * 11.0 * 1.2)
+    assert heights[0] == pytest.approx(7 * 11.0 * LINE_HEIGHT)
 
 
 def test_shrink_row_height_stays_single_line() -> None:
-    from schemaxl.core.solver import LINE_HEIGHT_FACTOR, resolve_row_heights
+    from schemaxl.core.solver import resolve_row_heights
 
     class Row(BaseModel):
         code: Annotated[str, Layout(header="コード", width=Auto(), overflow=Shrink(min_pt=1))]
@@ -296,11 +299,11 @@ def test_shrink_row_height_stays_single_line() -> None:
     # 10 文字 × 11pt = 110pt を、文字を置ける幅 49.5pt へ。font = 11*49.5/110 = 4.95pt、1 行。
     widths = {0: column_for(49.5)}
     heights = resolve_row_heights(table, [{"code": "abcdefghij"}], widths, measure=char_measure)
-    assert heights[0] == pytest.approx(1 * 4.95 * LINE_HEIGHT_FACTOR)
+    assert heights[0] == pytest.approx(1 * 4.95 * LINE_HEIGHT)
 
 
 def test_row_height_is_the_max_across_columns() -> None:
-    from schemaxl.core.solver import LINE_HEIGHT_FACTOR, resolve_row_heights
+    from schemaxl.core.solver import resolve_row_heights
 
     class Row(BaseModel):
         tall: Annotated[str, Layout(header="長", width=Auto(), overflow=Wrap())]
@@ -314,7 +317,7 @@ def test_row_height_is_the_max_across_columns() -> None:
         {0: 30.0, 1: 1000.0},
         measure=char_measure,
     )
-    assert heights[0] == pytest.approx(3 * 11.0 * LINE_HEIGHT_FACTOR)
+    assert heights[0] == pytest.approx(3 * 11.0 * LINE_HEIGHT)
 
 
 # --- 第4段: 改ページ解決 -------------------------------------------------
@@ -333,7 +336,7 @@ def test_page_break_inserted_before_row_that_would_overflow() -> None:
     from schemaxl.core.solver import resolve_page_breaks
 
     table = _one_col_table(repeat_header=True)
-    header_h = 11.0 * 1.2
+    header_h = 11.0 * LINE_HEIGHT
     avail = PRINTABLE_HEIGHT_PT - header_h
     h = 0.4 * avail  # 1 ページに 2 行まで
     row_heights = {0: h, 1: h, 2: h, 3: h}
@@ -344,7 +347,7 @@ def test_page_break_inserted_before_row_that_would_overflow() -> None:
 def test_repeat_header_reduces_available_height() -> None:
     from schemaxl.core.solver import resolve_page_breaks
 
-    header_h = 11.0 * 1.2
+    header_h = 11.0 * LINE_HEIGHT
     # 2 行の合計がヘッダぶんだけ印字可能高を超える高さ。
     h = (PRINTABLE_HEIGHT_PT - header_h) / 2 + 1
     row_heights = {0: h, 1: h}
@@ -359,7 +362,7 @@ def test_header_counts_only_on_the_first_page_without_repeat_header() -> None:
     """repeat_header=False でも 1 ページ目はヘッダのぶんを差し引き、2 ページ目以降は差し引かない。"""
     from schemaxl.core.solver import resolve_page_breaks
 
-    tall_header = 4 * 11.0 * 1.2
+    tall_header = 4 * 11.0 * LINE_HEIGHT
     # 1 ページ目: ヘッダ + 2 行は収まらない。2 ページ目以降: ヘッダが無いので 2 行収まる。
     h = (PRINTABLE_HEIGHT_PT - tall_header) / 2 + 1
     row_heights = {0: h, 1: h, 2: h, 3: h}
@@ -372,7 +375,7 @@ def test_first_row_moves_to_page_two_when_it_cannot_fit_under_the_header() -> No
     """ヘッダの下に入らないが 1 ページには収まる先頭行は、ヘッダ直後で改ページして送る。"""
     from schemaxl.core.solver import resolve_page_breaks
 
-    tall_header = 4 * 11.0 * 1.2
+    tall_header = 24 * 11.0 * LINE_HEIGHT
     h = PRINTABLE_HEIGHT_PT - tall_header + 1
     table = _one_col_table(repeat_header=False)
 
@@ -384,7 +387,7 @@ def test_row_taller_than_page_raises_layout_error() -> None:
     from schemaxl.core.solver import resolve_page_breaks
 
     table = _one_col_table(repeat_header=True)
-    header_h = 11.0 * 1.2
+    header_h = 11.0 * LINE_HEIGHT
     avail = PRINTABLE_HEIGHT_PT - header_h
     too_tall = avail + 100.0
     with pytest.raises(LayoutError) as exc:
@@ -570,7 +573,7 @@ def test_header_uses_the_column_overflow_strategy_when_the_width_is_capped() -> 
     header = next(c for c in plan.cells if c.row == 1)
     assert header.wrap is True
     # 幅 10mm(文字を置けるのは 22.5pt)に 11pt の文字は 2 文字ぶん。11 文字なら 6 行。
-    assert plan.row_heights[1] == pytest.approx(6 * 11.0 * 1.2)
+    assert plan.row_heights[1] == pytest.approx(6 * 11.0 * LINE_HEIGHT)
 
 
 def test_header_overflow_is_reported_at_the_header_row() -> None:
@@ -599,9 +602,9 @@ def test_repeat_header_reserves_the_resolved_header_height() -> None:
     """折り返したヘッダのぶんを毎ページ差し引くこと(1 行ぶんの過小見積もりを防ぐ)。"""
     from schemaxl.core.solver import resolve_page_breaks
 
-    tall_header = 4 * 11.0 * 1.2
+    tall_header = 4 * 11.0 * LINE_HEIGHT
     # ヘッダ 1 行ぶんなら 2 行とも収まるが、4 行ぶん差し引くと収まらない高さ。
-    h = (PRINTABLE_HEIGHT_PT - 11.0 * 1.2) / 2
+    h = (PRINTABLE_HEIGHT_PT - 11.0 * LINE_HEIGHT) / 2
     row_heights = {0: h, 1: h}
     table = _one_col_table(repeat_header=True)
 
@@ -682,7 +685,7 @@ def test_numbers_in_a_wrap_column_are_not_wrapped_and_warn_when_they_do_not_fit(
     plan = solve(PAGE, Table(bind=Row), [Row(qty=123456789012)], measure=char_measure)
     cell = next(c for c in plan.cells if c.row == 2)
     assert cell.wrap is False
-    assert plan.row_heights[2] == pytest.approx(11.0 * 1.2)  # 1 行のまま
+    assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)  # 1 行のまま
     [warning] = plan.warnings
     assert (warning.kind, warning.row, warning.col) == ("overflow", 2, 1)
     assert warning.overage_pt == pytest.approx(12 * 11.0 - usable(mm(10).to_pt()))
@@ -735,7 +738,7 @@ def test_truncated_cells_carry_the_shortened_text_and_a_truncated_warning() -> N
     cell = next(c for c in plan.cells if c.row == 2)
     assert cell.value == "あ…"
     assert cell.wrap is False
-    assert plan.row_heights[2] == pytest.approx(11.0 * 1.2)  # 1 行のまま
+    assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)  # 1 行のまま
     [warning] = plan.warnings
     assert (warning.kind, warning.field_name, warning.row, warning.col) == (
         "truncated",
@@ -855,7 +858,7 @@ def test_an_auto_column_leaves_room_for_the_cell_padding(strategy) -> None:
     plan = solve(PAGE, Table(bind=Row), [{"a": "あいうえお"}], measure=char_measure)
     cell = plan.cells[-1]
     assert (cell.value, cell.font_pt) == ("あいうえお", 11.0)
-    assert plan.row_heights[2] == pytest.approx(11.0 * 1.2)
+    assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)
     # Excel の画面での幅(1 単位 = 7px)から余白 5px を引いても、内容が収まる。
     assert plan.column_widths[1] * 7 * _PX - 5 * _PX >= 5 * 11.0 - 1e-6
 
@@ -941,3 +944,89 @@ def test_a_character_wider_than_a_wrap_column_is_reported() -> None:
     assert [cell.value for cell in plan.cells] == ["名", "あい"]  # 文字は落とさない
     assert [(w.kind, w.row) for w in plan.warnings] == [("overflow", 1), ("overflow", 2)]
     assert plan.warnings[0].overage_pt == pytest.approx(11.0 - usable(15.0))
+
+
+def test_a_single_line_row_is_as_tall_as_an_excel_default_row() -> None:
+    # これより低いと、標準フォントに無い日本語の下端が欠ける。
+    plan = _solve_allergy()
+    assert plan.row_heights[1] == pytest.approx(15.0)
+
+
+def test_line_height_scales_headers_rows_and_page_breaks() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名", width=Auto(max=mm(10)), overflow=Wrap())]
+
+    rows = [{"a": "あいう"}] * 40  # 1 行 2 文字で 2 行ずつ
+    normal = solve(PAGE, Table(bind=Row), rows, measure=char_measure)
+    tall = solve(PAGE, Table(bind=Row, line_height=2.0), rows, measure=char_measure)
+    assert (tall.row_heights[1], tall.row_heights[2]) == pytest.approx((22.0, 44.0))
+    # 高くなったぶん、早く改ページする。
+    assert tall.page_breaks[0].before_row < normal.page_breaks[0].before_row
+
+
+def test_resolve_page_breaks_reserves_one_header_line_of_the_declared_height() -> None:
+    from schemaxl.core.solver import resolve_page_breaks
+
+    table = _one_col_table(repeat_header=True)
+    table.line_height = 3.0
+    h = (PRINTABLE_HEIGHT_PT - 11.0 * 3.0) / 2
+    assert resolve_page_breaks(table, {0: h, 1: h}, PAGE) == []
+    assert resolve_page_breaks(table, {0: h, 1: h + 1}, PAGE) == [1]
+
+
+def test_a_row_is_tall_enough_for_the_line_breaks_in_its_text() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名", width=Auto(max=mm(50)), overflow=Wrap())]
+
+    rows = [{"a": "一行目\n二\n三"}, {"a": "一行目"}]
+    plan = solve(PAGE, Table(bind=Row), rows, measure=char_measure)
+    assert plan.row_heights[2] == pytest.approx(3 * 11.0 * LINE_HEIGHT)
+    assert plan.row_heights[3] == pytest.approx(11.0 * LINE_HEIGHT)
+    # 列幅は全体の長さではなく、いちばん長い行で決まる。
+    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)
+    assert plan.warnings == []
+
+
+def test_a_column_that_does_not_wrap_is_as_wide_as_the_whole_text() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名")]
+
+    plan = solve(PAGE, Table(bind=Row), [{"a": "一\n二"}], measure=char_measure)
+    assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)
+    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)
+
+
+def _tall_rows(lines: int, **options: Any) -> list[int]:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名", width=Auto(max=mm(50)), overflow=Wrap())]
+
+    rows = [{"a": "一"}, {"a": "\n".join("一" * lines)}]
+    plan = solve(PAGE, Table(bind=Row, **options), rows, measure=char_measure)
+    return [page_break.before_row for page_break in plan.page_breaks]
+
+
+def test_a_row_taller_than_excel_allows_is_a_layout_error() -> None:
+    # ページ(約 757pt)には収まるが、Excel の行は 409pt までしか高くできない。
+    assert _tall_rows(27) == []  # 405pt
+    with pytest.raises(LayoutError, match="Excel") as exc:
+        _tall_rows(28)  # 420pt
+    assert exc.value.row == 1
+    assert exc.value.overage_pt == pytest.approx(11.0)
+    assert _tall_rows(28, line_height=1.2) == []  # 369.6pt
+
+
+def test_a_header_taller_than_excel_allows_is_a_layout_error() -> None:
+    from schemaxl.core.solver import resolve_page_breaks
+
+    with pytest.raises(LayoutError, match="Excel"):
+        resolve_page_breaks(
+            _one_col_table(repeat_header=True), {0: 15.0}, PAGE, header_height_pt=409.1
+        )

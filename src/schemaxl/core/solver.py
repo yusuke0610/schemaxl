@@ -27,10 +27,12 @@ from schemaxl.core.overflow import (
     Wrap,
     default_measure,
     fit,
+    paragraphs,
 )
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
-from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_table_style
+from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_line_height, check_table_style
 from schemaxl.core.units import (
+    MAX_ROW_HEIGHT_PT,
     column_to_content_width,
     content_to_column_width,
     mm,
@@ -43,9 +45,6 @@ from schemaxl.core.values import CellValue
 A4_WIDTH_MM = 210.0
 A4_HEIGHT_MM = 297.0
 A4_PAPER_NAME = "A4"
-
-# 行高 = 行内の行数 × フォント pt × この係数(行間)。
-LINE_HEIGHT_FACTOR = 1.2
 
 # 列の既定の最小幅。基準フォントの全角 1 文字が入る幅。これを下回ると折り返しが
 # 1 文字ずつに退化し、帳票として読めなくなる。
@@ -149,11 +148,14 @@ def usable_width_pt(column_width_pt: float) -> float:
 
 
 def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) -> float:
-    """列の内容(ヘッダ + 全行)を 1 行で描くのに要る列幅 pt(セルの余白を含む)。
+    """列の内容(ヘッダ + 全行)を折り返さずに描くのに要る列幅 pt(セルの余白を含む)。
 
-    値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
+    `Wrap` 列では文字列中の改行で行が分かれるので、いちばん長い行で測る。それ以外の列では
+    Excel が改行を無視して 1 行で表示するので、全体で測る。値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
     """
     texts = [column.header, *(_cell_value(column, row, n).display for n, row in enumerate(rows))]
+    if isinstance(column.overflow, Wrap):
+        texts = [line for text in texts for line in paragraphs(text)]
     return content_to_column_width(max(measure(text, DEFAULT_FONT_PT) for text in texts))
 
 
@@ -227,15 +229,15 @@ def resolve_column_widths(
     return widths
 
 
-def _header_height_pt(headers: Sequence[_ResolvedCell] = ()) -> float:
+def _header_height_pt(line_height: float, headers: Sequence[_ResolvedCell] = ()) -> float:
     """ヘッダ行の高さ pt。
 
     ヘッダも overflow 戦略を通るので、折り返した行数・縮んだフォントを反映する。
     解決済みヘッダを渡さない場合は 1 行ぶん(既定フォント)を返す。
     """
     return max(
-        (header.height_pt() for header in headers),
-        default=DEFAULT_FONT_PT * LINE_HEIGHT_FACTOR,
+        (header.height_pt(line_height) for header in headers),
+        default=DEFAULT_FONT_PT * line_height,
     )
 
 
@@ -257,12 +259,24 @@ def resolve_row_heights(
             (
                 _resolved_cell(
                     col, _cell_value(col, row, row_index), 0, column_widths[col.index], measure
-                ).height_pt()
+                ).height_pt(table.line_height)
                 for col in columns
             ),
-            default=DEFAULT_FONT_PT * LINE_HEIGHT_FACTOR,
+            default=DEFAULT_FONT_PT * table.line_height,
         )
     return heights
+
+
+def _check_row_height(height_pt: float, name: str, *, row: int | None = None) -> None:
+    """Excel が表示できる高さを超える行を LayoutError にする。黙って書くと下の行が見切れる。"""
+    overage = height_pt - MAX_ROW_HEIGHT_PT
+    if overage > _TOLERANCE_PT:
+        raise LayoutError(
+            f"{name}の高さ {height_pt:.1f}pt が Excel の行の高さの上限 {MAX_ROW_HEIGHT_PT:.0f}pt "
+            f"を {overage:.1f}pt 超過",
+            overage_pt=overage,
+            row=row,
+        )
 
 
 def resolve_page_breaks(
@@ -280,6 +294,7 @@ def resolve_page_breaks(
     `header_height_pt` を省略すると 1 行ぶんとみなす(ヘッダが折り返す場合は
     `solve` が実際の高さを渡す。渡さないと繰り返しヘッダのぶんを過小に見積もる)。
     1 行だけでページに収まらない場合は LayoutError(仕様決定3)。ヘッダだけで収まらない場合も同じ。
+    ページに収まっても、Excel の行の高さの上限を超える行は LayoutError。
 
     `break_inside` は現在 "avoid_row" しか取れない。`Table` は生成時に他の値を拒否するが、
     可変なので生成後に書き換えられうる。黙って avoid_row として扱わないよう、ここでも拒否する。
@@ -287,7 +302,9 @@ def resolve_page_breaks(
     if table.break_inside != "avoid_row":
         raise ValueError(f"未対応の break_inside: {table.break_inside!r}(現在は 'avoid_row' のみ)")
     _, printable_height = _printable_size_pt(page)
-    header_pt = _header_height_pt() if header_height_pt is None else header_height_pt
+    header_pt = (
+        _header_height_pt(table.line_height) if header_height_pt is None else header_height_pt
+    )
     if header_pt > printable_height:
         overage = header_pt - printable_height
         raise LayoutError(
@@ -295,6 +312,7 @@ def resolve_page_breaks(
             f"を {overage:.1f}pt 超過",
             overage_pt=overage,
         )
+    _check_row_height(header_pt, "ヘッダ")
     available = printable_height - (header_pt if table.repeat_header else 0.0)
 
     breaks: list[int] = []
@@ -310,6 +328,7 @@ def resolve_page_breaks(
                 overage_pt=overage,
                 row=row_index,
             )
+        _check_row_height(height, f"行 {row_index} ", row=row_index)
         if used > 0.0 and used + height > available:
             breaks.append(row_index)
             used = 0.0
@@ -327,9 +346,9 @@ class _ResolvedCell:
     line_count: int = 1
     warnings: tuple[LayoutWarning, ...] = ()
 
-    def height_pt(self) -> float:
-        """このセルを収めるのに要る高さ pt。"""
-        return self.line_count * self.font_pt * LINE_HEIGHT_FACTOR
+    def height_pt(self, line_height: float) -> float:
+        """このセルを収めるのに要る高さ pt。`line_height` は `Table.line_height`。"""
+        return self.line_count * self.font_pt * line_height
 
 
 def _resolve_text(
@@ -453,6 +472,7 @@ def solve(
     """
     # Table は生成後に書き換えられるので、宣言時の検査をここでも通す。
     check_table_style(table.header_style, table.border, table.font)
+    check_line_height(table.line_height)
     columns = _columns(table)
     column_widths_pt = resolve_column_widths(table, rows, page, measure=measure)
     row_heights_pt = resolve_row_heights(table, rows, column_widths_pt, measure=measure)
@@ -464,7 +484,7 @@ def solve(
         _resolve_text(column, column.header, header_row, column_widths_pt[column.index], measure)
         for column in columns
     ]
-    header_height_pt = _header_height_pt(headers)
+    header_height_pt = _header_height_pt(table.line_height, headers)
 
     data_breaks = resolve_page_breaks(
         table, row_heights_pt, page, header_height_pt=header_height_pt

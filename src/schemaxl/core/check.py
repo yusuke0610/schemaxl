@@ -209,7 +209,7 @@ def _most_lines(
     同じ文字を隙間なく並べても行数は最大にならない。1 行に k 文字入る幅では、k + 1 文字の
     単語は「k 文字の行」と「1 文字の行」に割れ、次の単語は後者の行に入れない。空白を含めて
     k + 2 文字で 2 行を使うので、k >= 3 なら隙間なく並べるより行数が増える。
-    先頭に 1 文字の単語を置くと端数でさらに 1 行増えることがあるので、両方を候補にする。
+    先頭に 1 文字の単語か空白を置くと、端数でさらに 1 行増えることがあるので、すべて候補にする。
     """
     if not isinstance(column.overflow, Wrap) or not free.longest:
         return []
@@ -219,7 +219,9 @@ def _most_lines(
     per_line = len(fit(shown, width_pt, column.overflow, measure=measure).lines[0]) // growth
     word = free.char * (per_line + 1) + " "
     repeated = word * (free.bound // len(word) + 1)
-    return [text[: free.bound] for text in (repeated, f"{free.char} {repeated}")]
+    solid = free.char * free.bound
+    texts = (repeated, f"{free.char} {repeated}", f" {repeated}", f" {solid}")
+    return [text[: free.bound] for text in texts]
 
 
 def _unbounded_reason(annotation: Any, metadata: list[Any]) -> str | None:
@@ -333,11 +335,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
         plan = solve(report.page, table, _rows(candidates), measure=measure)
     except LayoutError as error:
         # 合成した行の番号はデータの行番号と紛らわしいので、文面に出さない。
-        reason = (
-            f"折り返した行の高さがページ印字可能高を {error.overage_pt:.1f}pt 超過"
-            if error.row is not None and error.overage_pt is not None
-            else str(error)
-        )
+        reason = str(error).replace(f"行 {error.row} の", "折り返した行の", 1)
         findings.append(
             LayoutWarning(
                 message=f"最悪ケースでレイアウトが解けない: {reason}",

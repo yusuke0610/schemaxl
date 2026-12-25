@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ class OverflowStrategy:
 
 @dataclass(frozen=True)
 class Wrap(OverflowStrategy):
-    """テキストを折り返して行高を伸ばす。引数を取らない。"""
+    """テキストを折り返して行高を伸ばす。文字列中の改行でも行を分ける。引数を取らない。"""
 
 
 @dataclass(frozen=True)
@@ -114,11 +115,28 @@ def _force_break(word: str, width_pt: float, font_pt: float, measure: TextMeasur
     return chunks
 
 
+def paragraphs(text: str) -> list[str]:
+    """文字列を改行(LF / CRLF / CR)で分ける。空行や末尾の改行も 1 行として残す。"""
+    return re.split(r"\r\n|\r|\n", text)
+
+
 def _wrap_lines(text: str, width_pt: float, font_pt: float, measure: TextMeasurer) -> list[str]:
-    """空白区切りの単語を貪欲に詰めて折り返す。単語が幅を超えれば強制分割する。"""
+    """改行を含まない文字列を、空白区切りの単語を貪欲に詰めて折り返す。
+
+    単語が幅を超えれば強制分割する。先頭の空白(字下げ)は幅に数え、行の終わりにはみ出した
+    空白は数えない。
+    """
     lines: list[str] = []
     cur = ""
-    for word in text.split(" "):
+    words = text.lstrip(" ").split(" ")
+    indent = text[: len(text) - len(text.lstrip(" "))]
+    if indent and words[0]:
+        if measure(indent + words[0], font_pt) <= width_pt:
+            words[0] = indent + words[0]
+        else:
+            # 空白だけの行ができる(日本語なら同じ行に続くこともあるが、多いほうで数える)。
+            lines = _force_break(indent, width_pt, font_pt, measure)
+    for word in words:
         candidate = word if not cur else f"{cur} {word}"
         if cur and measure(candidate, font_pt) <= width_pt:
             cur = candidate
@@ -139,7 +157,11 @@ def _wrap_lines(text: str, width_pt: float, font_pt: float, measure: TextMeasure
 
 
 def _fit_wrap(text: str, width_pt: float, base_font_pt: float, measure: TextMeasurer) -> FitResult:
-    lines = _wrap_lines(text, width_pt, base_font_pt, measure)
+    lines = [
+        line
+        for paragraph in paragraphs(text)
+        for line in _wrap_lines(paragraph, width_pt, base_font_pt, measure)
+    ]
     # 1 文字だけで幅を超える列では、折り返しても収まらない。文字は落とさず警告を残す。
     warnings: tuple[str, ...] = ()
     if any(measure(line, base_font_pt) > width_pt for line in lines):
