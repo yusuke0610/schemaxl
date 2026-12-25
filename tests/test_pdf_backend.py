@@ -13,6 +13,7 @@ from typing import Annotated, Any, NamedTuple
 
 import pytest
 from examples.allergy_report import AllergyReport
+from fontTools.ttLib import TTCollection, TTFont
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
@@ -269,18 +270,28 @@ def test_only_the_given_fonts_are_used_and_embedded(pdf, tmp_path) -> None:
         assert "/FontFile2" in item.get_object()["/FontDescriptor"]
 
 
-def test_fonts_with_the_same_name_are_not_mixed_up(tmp_path) -> None:
+@pytest.mark.parametrize("collection", [False, True])
+def test_fonts_with_the_same_name_are_not_mixed_up(tmp_path, collection) -> None:
     # 書体名もファイル名も同じで、中身の違うフォント。
-    first = PdfBackend(build_font(tmp_path / "Same.ttf", {"a": 600}))
-    second = PdfBackend(build_font(tmp_path / "Same.ttf", {"a": 200, "b": 300}))
-    for pdf, text, width in ((first, "aa", 12.0), (second, "ab", 5.0)):
+    first: Any = build_font(tmp_path / "Same.ttf", {"a": 600, "c": 400 + collection})
+    if collection:
+        fonts = TTCollection()
+        fonts.fonts = [TTFont(first)]
+        fonts.fonts.append(TTFont(build_font(tmp_path / "Same.ttf", {"a": 200, "b": 300})))
+        fonts.save(tmp_path / "Same.ttc")
+        backends = [PdfBackend((tmp_path / "Same.ttc", number)) for number in (0, 1)]
+    else:
+        backends = [PdfBackend(first)]
+        backends.append(PdfBackend(build_font(tmp_path / "Same.ttf", {"a": 200, "b": 300})))
+    for pdf, text, widths in zip(backends, ("aa", "ab"), ((600, 600), (200, 300))):
         path = tmp_path / "report.pdf"
         cell = CellPlacement(1, 1, value=text, font_pt=10.0, align="right")
         [[drawn]] = _write(pdf, _plan(cell), tmp_path)
         assert drawn.text == text
-        assert drawn.x == pytest.approx(MARGIN + 100.0 - PADDING - width, abs=0.01)
+        right = MARGIN + 100.0 - PADDING
+        assert drawn.x == pytest.approx(right - sum(widths) / 100, abs=0.01)
         [font] = PdfReader(path).pages[0]["/Resources"]["/Font"].values()
-        assert font.get_object()["/Widths"][ord("a")] == (600 if pdf is first else 200)
+        assert font.get_object()["/Widths"][ord("a")] == widths[0]
 
 
 def test_a_character_without_a_glyph_is_an_error_and_nothing_is_written(pdf, tmp_path) -> None:

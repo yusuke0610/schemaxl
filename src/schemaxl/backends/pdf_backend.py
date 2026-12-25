@@ -62,10 +62,10 @@ def _load_font(path: StrPath, number: int) -> Any:
     from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
     # reportlab は、名前か書体名が登録済みのものと同じだと、新しいフォントを黙って捨てる。
-    # 中身が違えば別の名前になるよう、ファイルの内容から名前を作る。
+    # 書体が違えば別の名前になるよう、ファイルの内容と書体の番号から名前を作る。
     with open(path, "rb") as file:
-        digest = hashlib.sha256(file.read()).hexdigest()[:12]
-    name = f"schemaxl-{digest}-{number}"
+        identity = f"{hashlib.sha256(file.read()).hexdigest()[:12]}-{number}"
+    name = f"schemaxl-{identity}"
     if name in pdfmetrics.getRegisteredFontNames():
         return pdfmetrics.getFont(name)
     try:
@@ -75,7 +75,7 @@ def _load_font(path: StrPath, number: int) -> Any:
             f"PDF に埋め込めないフォント: {os.fspath(path)}({error})。"
             "TrueType 形式のフォントだけを使える(OpenType の CFF 形式は使えない)"
         ) from error
-    font.face.name += f"-{digest}".encode()
+    font.face.name += f"-{identity}".encode()
     pdfmetrics.registerFont(font)
     return font
 
