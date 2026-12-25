@@ -163,6 +163,7 @@ def profile(
 
     引数は `render` と同じ。`info` は 1 件だけなので集計せず、誤りがあれば `render` と同じ例外にする。
     `total` を数値でない列に付けたなど、データによらない宣言の誤りも例外のまま。
+    合計が計算できない・レイアウトが行によらず解けない場合は、見切れまでは調べない。
     """
     body = report._bound_body()
     model = report._row_model()
@@ -305,6 +306,10 @@ def _check_layout(
         indexes = list(rows)
         try:
             plan = solve(page, body, list(rows.values()), info=info, measure=measure)
+        except CellValueError as error:
+            # データのセルは調べてあるので、合計が計算できない場合。どの行のせいとも言えない。
+            field_name, _, message = str(error).partition(": ")
+            return [*findings, ProfileFinding(message, WARNING_UNWRITABLE, field_name)]
         except LayoutError as error:
             misfits = _misfits(page, body, columns, rows, measure, error)
             if misfits:

@@ -311,7 +311,9 @@ def total_of(values: Sequence[Any], field_name: str) -> int | float | Decimal:
         for number in numbers:
             total = context.add(total, _to_decimal(number))
     except Inexact as error:
-        raise ValueError(f"{field_name}: 桁の差が大きすぎて、合計を正確に計算できない") from error
+        raise CellValueError(
+            f"{field_name}: 桁の差が大きすぎて、合計を正確に計算できない"
+        ) from error
     if any(isinstance(n, Decimal) for n in numbers):
         return total
     # float の範囲を超えた合計は、無限大にせず 10 進で返す(末尾の 0 を並べず 1.8E+308 の形で)。

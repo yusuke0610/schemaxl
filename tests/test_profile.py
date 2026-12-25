@@ -2,6 +2,7 @@
 
 import math
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 import pytest
@@ -404,6 +405,24 @@ def test_problems_outside_the_data_rows_have_no_rows() -> None:
         ("overflow", "value", "合計行または表の後のブロックで", ()),
         ("overflow", "code", "ヘッダまたは表の前のブロックで", ()),
     ]
+
+
+def test_a_total_that_cannot_be_computed_is_reported() -> None:
+    class Money(BaseModel):
+        label: Annotated[str, Field(max_length=3), Layout(header="項目")]
+        value: Annotated[Decimal, Layout(header="値", total="sum")]
+
+    rows = [("a", Decimal("1E+20000")), ("bbbb", Decimal(1)), ("c", Decimal(1))]
+    result = profile(_report(Money), rows)
+    assert _found(result) == {("invalid", "label"): (1,), ("unwritable", "value"): ()}
+    assert result.findings[1].message == "桁の差が大きすぎて、合計を正確に計算できない"
+
+    # 数値でない列の合計は、データによらない宣言の誤り。
+    class Wrong(BaseModel):
+        value: Annotated[str, Layout(header="値", total="sum")]
+
+    with pytest.raises(ValueError, match="total は数値の列だけ"):
+        profile(_report(Wrong), [("a",)])
 
 
 def test_info_is_validated_like_render() -> None:

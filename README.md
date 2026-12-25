@@ -206,7 +206,7 @@ print(result)
 | kind | 内容 | `ok` |
 | --- | --- | --- |
 | `invalid` | 行モデルの検証エラー(`max_length` を超える、必須の値が無い等)、タプルの要素数の違い | `False` |
-| `unwritable` | セルに書けない値(NaN・無限大・制御文字・タイムゾーン付きの日時) | `False` |
+| `unwritable` | セルに書けない値(NaN・無限大・制御文字・タイムゾーン付きの日時)、桁の差が大きすぎて計算できない合計 | `False` |
 | `layout_error` | レイアウトが解けない(折り返した行がページに収まらない、最初の行が表題の下に入らない等) | `False` |
 | `overflow` | 見切れる | `False` |
 | `truncated` | `Truncate` による切り詰めが起きる | 影響しない |
