@@ -99,6 +99,7 @@ AllergyReport.render(
 - `backend` … `write(plan, path) -> None` を持つ任意のオブジェクト(`schemaxl.Backend`)。
   plan の長さ(列幅・行高・余白・文字サイズ)はすべて pt。
   未指定なら openpyxl で xlsx を書く(`schemaxl.backends.openpyxl_backend.OpenpyxlBackend`)。
+  PDF を直接書くには `PdfBackend` を渡す([PDF を書き出す](#pdf-を書き出すpdfbackend)を参照)。
 - `sheet_name` … solver が plan に載せ、backend は写すだけ。Excel の制約
   (31 文字以内、`[]:*?/\` を含まない)に反すると openpyxl バックエンドが `ValueError`。
 
@@ -118,6 +119,26 @@ AllergyReport.render(rows, "report.xlsx", measure=measure)
 - ファイルが無いフォントは `SchemaxlWarning` で知らせて飛ばす。フォントの無い CI でも動くが、
   列幅はフォントのある環境と変わりうる。
 - 帳票で使うフォントと同じものを渡す。帳票側のフォントは `Table(font="游ゴシック")` で指定する。
+
+### PDF を書き出す(`PdfBackend`)
+
+同じ帳票の宣言から、Excel を通さずに PDF を直接書き出せる(`pip install "schemaxl[pdf]"` が必要)。
+改ページと折り返しは `PlacementPlan` のとおりになり、開く環境によって変わらない。
+
+```python
+pdf = PdfBackend("fonts/ipaexg.ttf")
+AllergyReport.render(rows, "report.pdf", backend=pdf, measure=pdf.measure)
+```
+
+- **フォントファイルを 1 つ以上渡す。** 使った文字だけを PDF に埋め込む。複数渡すと、文字ごとに先のものから順に探す。
+  `.ttc` は `("fonts/msgothic.ttc", 1)` のように番号で書体を選べる。使えるのは TrueType 形式のフォント(IPAex など)で、
+  OpenType の CFF 形式(Noto Sans CJK の `.otf` など)は `ValueError` になる。
+- `measure=pdf.measure` を渡すと、列幅と折り返しが描くフォントの幅で決まる。省くと既定の近似で決まるので、
+  列幅に入らない文字が出ることがある。入らない文字はセルの端で切り、`SchemaxlWarning` で知らせる
+  (数値・日付は、別の値に見えないよう `#` で埋める)。
+- どのフォントにも無い文字があると `ValueError`(ファイルは書き出さない)。
+- `Table(font=...)` のフォント名は使わない。太字は、太字用の書体ではなく、同じ文字の輪郭を太らせて描く。
+- 数値や日付は `number_format` を適用した文字で描く。schemaxl が解釈できない書式では、Excel での表示と違うことがある。
 
 ### レンダリング前の静的検証(`schemaxl check`)
 
@@ -370,7 +391,7 @@ schemaxl は「制約を解く純粋関数」と「紙に書き出す副作用�
 Pydantic モデル(単一の真実)
   → 制約解決(列幅計算・行高計算・改ページ位置決定) ※純粋関数群
   → 配置計画(どのセルに何を書くかの中間表現 = PlacementPlan)
-  → 物理書き出し(openpyxl バックエンド)
+  → 物理書き出し(openpyxl / PDF バックエンド)
 ```
 
 | 層 | モジュール | 役割 |
@@ -389,6 +410,7 @@ Pydantic モデル(単一の真実)
 | 計測器 | `fonts.py` | フォントファイルの幅で測る `FontMetricsMeasurer`(`schemaxl[fonts]`) |
 | バックエンド | `backends/base.py` | `Backend` プロトコル(出力ライブラリ非依存) |
 | バックエンド | `backends/openpyxl_backend.py` | `PlacementPlan` → xlsx 書き出し |
+| バックエンド | `backends/pdf_backend.py` | `PlacementPlan` → PDF 書き出し(`schemaxl[pdf]`) |
 
 この分離により、ソルバ層はファイル I/O なしで単体テストでき(`tests/test_solver.py`)、バックエンドは差し替え可能になります。
 
@@ -402,7 +424,7 @@ schemaxl/
 ├── .gitignore
 ├── src/
 │   └── schemaxl/
-│       ├── __init__.py             # 公開 API を re-export (Report, Table, Text, KeyValue, Spacer, Layout, HeaderStyle, FontMetricsMeasurer, Page, Margin, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── __init__.py             # 公開 API を re-export (Report, Table, Text, KeyValue, Spacer, Layout, HeaderStyle, FontMetricsMeasurer, PdfBackend, Page, Margin, A4, Auto, Fill, Wrap, Shrink, mm, pt)
 │       ├── fonts.py                # 実フォントの幅で測る FontMetricsMeasurer(optional extra)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
@@ -418,7 +440,8 @@ schemaxl/
 │       │   └── plan.py             # 配置計画の中間表現(PlacementPlan)
 │       └── backends/
 │           ├── __init__.py
-│           └── openpyxl_backend.py # PlacementPlan → xlsx 書き出し
+│           ├── openpyxl_backend.py # PlacementPlan → xlsx 書き出し
+│           └── pdf_backend.py      # PlacementPlan → PDF 書き出し(optional extra)
 ├── tests/
 │   ├── __init__.py
 │   ├── test_units.py               # 単位変換
@@ -427,6 +450,7 @@ schemaxl/
 │   ├── test_page.py                # ページ設定(I/O なし)
 │   ├── test_solver.py              # 制約解決(I/O なし)
 │   ├── test_openpyxl_backend.py    # xlsx の書き出しと読み戻し
+│   ├── test_pdf_backend.py         # PDF の書き出しと読み戻し
 │   └── test_render.py              # Report.render の E2E
 └── examples/
     └── allergy_report.py           # README の API スケッチをそのまま動かす example
@@ -437,6 +461,7 @@ schemaxl/
 ```bash
 pip install schemaxl
 pip install "schemaxl[fonts]"   # 実フォントの幅で測る場合
+pip install "schemaxl[pdf]"     # PDF を書き出す場合
 ```
 
 開発版:
@@ -468,7 +493,7 @@ pip install -e ".[dev]"
 - [ ] データプロファイリング(実データ / DB スキーマから制約違反を事前検出しレポート)(#18)
 - [ ] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援(#18)
 - [x] 帳票仕様書(Markdown)の自動生成: `schemaxl docs`(#19)
-- [ ] バックエンドの追加(LibreOffice / PDF 等)(#17)
+- [x] PDF バックエンド: `PdfBackend`(#17)
 
 その他の改善・不具合は [Issues](https://github.com/yusuke0610/schemaxl/issues) を参照。
 

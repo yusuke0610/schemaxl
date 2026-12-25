@@ -23,6 +23,9 @@
 - レイアウト警告 `narrow_margin`: 余白が 5mm より狭い、またはヘッダ / フッタの文字が用紙の端から 5mm 以内に
   あると、`render` と `schemaxl check` で知らせる。`render(strict=True)` でも止めないが、
   `schemaxl check --strict` は終了コード 1 になる(`margin` を省いた帳票も対象)
+- `PdfBackend`: Excel を通さずに PDF を直接書き出すバックエンド(`pip install "schemaxl[pdf]"`)。渡した
+  TrueType フォントを埋め込む(#17)
+- `CellPlacement.lines`(折り返しと表示書式を適用した後の、描く文字の行)と `PlacementPlan.line_height`(#17)
 - `FontMetricsMeasurer`: フォントファイルの文字幅で測る計測器(`pip install "schemaxl[fonts]"`)(#13)
 - `Table(font=...)`: 表全体のフォント名の指定(#13)
 - `Table(line_height=...)`: 1 行の高さ(フォントサイズに対する比)の指定

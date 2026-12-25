@@ -8,58 +8,41 @@ import warnings
 from pathlib import Path
 
 import pytest
-from fontTools.fontBuilder import FontBuilder
-from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 
 from schemaxl import FontMetricsMeasurer
 from schemaxl.core.errors import SchemaxlWarning
 from schemaxl.core.overflow import default_measure
-
-
-def _build(path, widths: dict[str, int], *, units_per_em: int = 1000) -> str:
-    """文字 → 送り幅(フォント単位)だけを持つ TrueType フォントを書き出す。"""
-    names = {ch: f"g{ord(ch):04X}" for ch in widths}
-    builder = FontBuilder(units_per_em, isTTF=True)
-    builder.setupGlyphOrder([".notdef", *names.values()])
-    builder.setupCharacterMap({ord(ch): name for ch, name in names.items()})
-    empty = TTGlyphPen(None).glyph()
-    builder.setupGlyf(dict.fromkeys([".notdef", *names.values()], empty))
-    metrics = {name: (widths[ch], 0) for ch, name in names.items()}
-    builder.setupHorizontalMetrics({".notdef": (500, 0), **metrics})
-    builder.setupHorizontalHeader(ascent=800, descent=-200)
-    builder.setupPost()
-    builder.save(path)
-    return str(path)
+from tests.fontfile import build_font
 
 
 def test_each_character_is_measured_by_its_own_advance(tmp_path) -> None:
-    measure = FontMetricsMeasurer(_build(tmp_path / "a.ttf", {"i": 250, "W": 900}))
+    measure = FontMetricsMeasurer(build_font(tmp_path / "a.ttf", {"i": 250, "W": 900}))
     assert measure("iW", 10) == pytest.approx(2.5 + 9.0)
     assert measure("", 10) == 0
 
 
 def test_advances_are_scaled_by_the_units_of_the_font(tmp_path) -> None:
-    measure = FontMetricsMeasurer(_build(tmp_path / "a.ttf", {"0": 1038}, units_per_em=2048))
+    measure = FontMetricsMeasurer(build_font(tmp_path / "a.ttf", {"0": 1038}, units_per_em=2048))
     assert measure("00", 11) == pytest.approx(2 * 11 * 1038 / 2048)
 
 
 def test_fonts_are_searched_in_the_given_order(tmp_path) -> None:
-    latin = _build(tmp_path / "latin.ttf", {"a": 400})
-    japanese = _build(tmp_path / "japanese.ttf", {"a": 600, "あ": 950})
+    latin = build_font(tmp_path / "latin.ttf", {"a": 400})
+    japanese = build_font(tmp_path / "japanese.ttf", {"a": 600, "あ": 950})
     assert FontMetricsMeasurer(latin, japanese)("aあ", 10) == pytest.approx(4 + 9.5)
     assert FontMetricsMeasurer(japanese, latin)("aあ", 10) == pytest.approx(6 + 9.5)
 
 
 def test_characters_missing_from_every_font_use_the_approximation(tmp_path) -> None:
-    measure = FontMetricsMeasurer(_build(tmp_path / "a.ttf", {"a": 400}))
+    measure = FontMetricsMeasurer(build_font(tmp_path / "a.ttf", {"a": 400}))
     assert measure("a漢b", 10) == pytest.approx(4 + default_measure("漢b", 10))
 
 
 def test_a_face_of_a_collection_is_chosen_by_number(tmp_path) -> None:
     collection = TTCollection()
     collection.fonts = [
-        TTFont(_build(tmp_path / f"{width}.ttf", {"a": width})) for width in (400, 700)
+        TTFont(build_font(tmp_path / f"{width}.ttf", {"a": width})) for width in (400, 700)
     ]
     path = tmp_path / "both.ttc"
     collection.save(path)
@@ -83,7 +66,7 @@ def test_a_file_that_is_not_a_font_is_rejected(tmp_path) -> None:
 
 
 def test_a_font_without_a_unicode_table_is_rejected(tmp_path) -> None:
-    path = _build(tmp_path / "symbol.ttf", {"a": 400})
+    path = build_font(tmp_path / "symbol.ttf", {"a": 400})
     font = TTFont(path)
     font["cmap"].tables = []
     font.save(path)
@@ -107,7 +90,7 @@ def _zero_units_per_em(font: TTFont) -> None:
 
 @pytest.mark.parametrize("damage", [_drop_table, _drop_glyph_metrics, _zero_units_per_em])
 def test_a_damaged_font_is_rejected_with_its_path(tmp_path, damage) -> None:
-    font = TTFont(_build(tmp_path / "ok.ttf", {"a": 400}))
+    font = TTFont(build_font(tmp_path / "ok.ttf", {"a": 400}))
     damage(font)
     font.save(tmp_path / "damaged.ttf")
     with pytest.raises(ValueError, match=r"damaged\.ttf"):
@@ -116,7 +99,7 @@ def test_a_damaged_font_is_rejected_with_its_path(tmp_path, damage) -> None:
 
 def test_a_font_with_an_empty_character_table_is_rejected(tmp_path) -> None:
     # 1 文字も測れず、すべて近似になる。黙って受け付けると、渡した意味が無いことに気づけない。
-    font = TTFont(_build(tmp_path / "ok.ttf", {"a": 400}))
+    font = TTFont(build_font(tmp_path / "ok.ttf", {"a": 400}))
     for table in font["cmap"].tables:
         table.cmap = {}
     font.save(tmp_path / "empty.ttf")
@@ -126,7 +109,7 @@ def test_a_font_with_an_empty_character_table_is_rejected(tmp_path) -> None:
 
 @pytest.mark.parametrize("size", [0, 3, 20, 200, 300])
 def test_a_truncated_font_is_rejected_with_its_path(tmp_path, size) -> None:
-    whole = Path(_build(tmp_path / "ok.ttf", {"a": 400})).read_bytes()
+    whole = Path(build_font(tmp_path / "ok.ttf", {"a": 400})).read_bytes()
     assert size < len(whole)
     (tmp_path / "cut.ttf").write_bytes(whole[:size])
     with pytest.raises(ValueError, match=r"cut\.ttf"):
@@ -172,7 +155,7 @@ def test_narrow_letters_get_a_narrower_column_than_wide_ones(tmp_path) -> None:
         page = A4()
         body = Table()
 
-    path = _build(tmp_path / "a.ttf", {"i": 230, "W": 890})
+    path = build_font(tmp_path / "a.ttf", {"i": 230, "W": 890})
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         plan = Letters.plan([("i" * 10, "W" * 10)], measure=FontMetricsMeasurer(path))

@@ -2,8 +2,8 @@
 
 バックエンドは `PlacementPlan` を受け取り、物理ファイルへ機械的に写すだけの
 副作用の境界。レイアウト判断(幅・高さ・改ページ・シート名)はすべて solver が
-plan に載せ済みという前提に立つ。ここは出力ライブラリに依存しない(openpyxl を
-import しない)ので、将来の LibreOffice / PDF バックエンドも同じ型で差し込める。
+plan に載せ済みという前提に立つ。ここは出力ライブラリに依存しない(openpyxl や
+reportlab を import しない)。
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ class Backend(Protocol):
     ブロックがあると 1 行目からではないので、1 行目と決め打ちしない。
 
     plan の長さはすべて pt。出力先に固有の単位があれば、バックエンドが変換する。
+
+    出力先が文字の折り返しや数値の書式化をしないなら、`CellPlacement.lines` の行をそのまま描く。
     """
 
     def write(self, plan: PlacementPlan, path: StrPath) -> None: ...

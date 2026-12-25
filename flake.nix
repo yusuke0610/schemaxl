@@ -18,9 +18,11 @@
           pydantic
           openpyxl
           fonttools
+          reportlab
           # dev
           pytest
           pytest-cov
+          pypdf
           mypy
           ruff
         ]);

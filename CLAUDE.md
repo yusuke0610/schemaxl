@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 開発コマンド
 
 Nix + direnv 前提の環境。`.envrc` で `use flake` しているため、`direnv allow` 済みなら
-devShell の Python(pydantic / openpyxl / fonttools / pytest / pytest-cov / mypy / ruff 入り)が自動で有効になる。
+devShell の Python(pydantic / openpyxl / fonttools / reportlab / pypdf / pytest / pytest-cov / mypy / ruff 入り)が自動で有効になる。
 direnv を使わない場合は `nix develop` に入るか、`pip install -e ".[dev]"` する。
 
 ```bash
@@ -55,16 +55,16 @@ solver 層のテストにファイル I/O や openpyxl を持ち込まないこ�
 Pydantic モデル(単一の真実)
   → solver(列幅・行高・改ページを解決)      ※純粋関数・I/O なし
   → PlacementPlan(どのセルに何を書くかの中間表現)  ※出力ライブラリ非依存の純データ
-  → openpyxl backend(唯一の副作用境界)      ※レイアウト判断は一切しない
+  → openpyxl / PDF backend(唯一の副作用境界)  ※レイアウト判断は一切しない
 ```
 
 この分離を壊さないことが最重要:
 - **solver 層(`core/solver.py`)にファイル I/O や openpyxl を持ち込まない。** 純粋性が
   `tests/test_solver.py` での I/O レス単体テストを成立させている。
-- **backend(`backends/openpyxl_backend.py`)にレイアウト判断を書かない。** 幅・高さ・
-  改ページはすべて solver が決定済みという前提で、`PlacementPlan` を機械的に xlsx へ写すだけ。
-- **`PlacementPlan`(`core/plan.py`)を openpyxl 非依存に保つ。** これがバックエンド差し替え
-  (将来の LibreOffice / PDF)の境界。
+- **backend(`backends/`)にレイアウト判断を書かない。** 幅・高さ・改ページ・折り返した後の行
+  (`CellPlacement.lines`)はすべて solver が決定済みという前提で、`PlacementPlan` を機械的に写すだけ。
+- **`PlacementPlan`(`core/plan.py`)を openpyxl・reportlab 非依存に保つ。** これがバックエンド差し替え
+  (xlsx / PDF)の境界。
 
 ### 各モジュールの役割
 
@@ -84,6 +84,7 @@ Pydantic モデル(単一の真実)
 | 計測器 | `fonts.py` | `FontMetricsMeasurer`(fontTools。ファイルを読むので core に置かない) |
 | backend | `backends/base.py` | `Backend` プロトコル(`write(plan, path)`。openpyxl 非依存) |
 | backend | `backends/openpyxl_backend.py` | `write_xlsx(plan, path)` / `OpenpyxlBackend` |
+| backend | `backends/pdf_backend.py` | `PdfBackend(*fonts)`(reportlab は extra なので関数の中で import する) |
 
 ### ドメインの中心概念
 

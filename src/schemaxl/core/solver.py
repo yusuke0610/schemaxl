@@ -471,17 +471,29 @@ def resolve_page_breaks(
 
 @dataclass(frozen=True)
 class _ResolvedCell:
-    """1 セルの確定結果。warnings は座標つきで plan へ積む。"""
+    """1 セルの確定結果。warnings は座標つきで plan へ積む。
+
+    `text` はセルに書く文字列、`lines` はそれを折り返した後の、描く文字の行。
+    """
 
     text: str
     font_pt: float
     wrap: bool
-    line_count: int = 1
+    lines: tuple[str, ...]
     warnings: tuple[LayoutWarning, ...] = ()
 
     def height_pt(self, line_height: float) -> float:
         """このセルを収めるのに要る高さ pt。`line_height` は `Table.line_height`。"""
-        return self.line_count * self.font_pt * line_height
+        return len(self.lines) * self.font_pt * line_height
+
+    def placed_lines(self) -> tuple[str, ...] | None:
+        """`CellPlacement.lines` に載せる行。`text` をそのまま 1 行で描くなら None。"""
+        return None if self.lines == (self.text,) else self.lines
+
+
+def _one_line(text: str) -> str:
+    """折り返さないセルでの見え方。Excel は改行を無視して 1 行で表示する。"""
+    return "".join(paragraphs(text))
 
 
 def _resolve_text(
@@ -528,7 +540,13 @@ def _resolve_text(
                     overage_pt=overage_pt,
                 ),
             )
-        return _ResolvedCell(text=text, font_pt=DEFAULT_FONT_PT, wrap=False, warnings=warnings)
+        return _ResolvedCell(
+            text=text,
+            font_pt=DEFAULT_FONT_PT,
+            wrap=False,
+            lines=(_one_line(text),),
+            warnings=warnings,
+        )
     result = fit(text, width_pt, column.overflow, base_font_pt=DEFAULT_FONT_PT, measure=measure)
 
     warnings = _fit_warnings(
@@ -553,7 +571,7 @@ def _resolve_text(
         text=shown,
         font_pt=result.font_pt,
         wrap=isinstance(column.overflow, Wrap),
-        line_count=result.line_count,
+        lines=(result.lines if isinstance(column.overflow, Wrap) else (_one_line(shown),)),
         warnings=warnings,
     )
 
@@ -639,6 +657,11 @@ def _value_cell(
         align=column.align,
         valign=column.valign or DEFAULT_VALIGN,
         border=border,
+        lines=(
+            resolved.placed_lines()
+            if value.kind == "text" or value.value is None
+            else resolved.lines
+        ),
     )
 
 
@@ -738,6 +761,7 @@ def _text_row(
         wrap=True,
         bold=block.bold,
         align=block.align,
+        lines=None if result.lines == (text,) else result.lines,
     )
     return _SheetRow(
         height_pt=result.line_count * block.font_pt * table.line_height,
@@ -781,6 +805,7 @@ def _key_value_rows(
                         font_name=table.font,
                         wrap=label.wrap,
                         valign=column.valign or DEFAULT_VALIGN,
+                        lines=label.placed_lines(),
                     ),
                     _value_cell(
                         column,
@@ -958,6 +983,7 @@ def solve(
                 valign=header_style.valign or column.valign or DEFAULT_VALIGN,
                 background=header_style.background,
                 border=table.border,
+                lines=resolved.placed_lines(),
             )
             for column, resolved in zip(columns, headers)
         ),
@@ -967,6 +993,7 @@ def solve(
     plan = PlacementPlan(
         header_rows=1 if table.repeat_header else 0,
         header_first_row=header_row,
+        line_height=table.line_height,
         page=_page_setup(page, len(breaks) + 1, measure),
         sheet_name=sheet_name,
         page_breaks=[PageBreak(before_row=first_data_row + n) for n in breaks],
