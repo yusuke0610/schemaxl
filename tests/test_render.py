@@ -274,6 +274,17 @@ def test_truncation_is_reported_but_does_not_block_a_strict_render(tmp_path) -> 
     assert ws.cell(row=2, column=1).value.endswith("…")
 
 
+def test_narrow_margins_are_reported_but_do_not_block_a_strict_render(tmp_path) -> None:
+    class NoMargin(Report[AllergyRow]):
+        page = A4()
+        body = Table()
+
+    path = tmp_path / "report.xlsx"
+    with pytest.warns(SchemaxlWarning, match="余白"):
+        NoMargin.render([("山田", ["卵"])], str(path))  # strict=True(既定)
+    assert path.exists()
+
+
 def test_overflow_still_blocks_a_strict_render_alongside_truncation(tmp_path) -> None:
     # 切り詰めは許しても、意図しない見切れ(Shrink の下限割れ)は従来どおり止める。
     class MixedRow(BaseModel):

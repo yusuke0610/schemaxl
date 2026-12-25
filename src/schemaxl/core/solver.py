@@ -17,7 +17,13 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from schemaxl.core.block import Block, KeyValue, Spacer, Text
-from schemaxl.core.errors import WARNING_OVERFLOW, WARNING_TRUNCATED, LayoutError, LayoutWarning
+from schemaxl.core.errors import (
+    WARNING_NARROW_MARGIN,
+    WARNING_OVERFLOW,
+    WARNING_TRUNCATED,
+    LayoutError,
+    LayoutWarning,
+)
 from schemaxl.core.model import Auto as AutoWidth
 from schemaxl.core.model import (
     Body,
@@ -40,7 +46,7 @@ from schemaxl.core.overflow import (
     fit,
     paragraphs,
 )
-from schemaxl.core.page import Page, parse_page_text
+from schemaxl.core.page import MIN_PRINTER_MARGIN, Page, parse_page_text
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
 from schemaxl.core.style import (
     DEFAULT_LINE_HEIGHT,
@@ -52,6 +58,7 @@ from schemaxl.core.style import (
 )
 from schemaxl.core.units import (
     MAX_ROW_HEIGHT_PT,
+    PT_PER_MM,
     column_to_content_width,
     content_to_column_width,
 )
@@ -63,6 +70,55 @@ MIN_COLUMN_WIDTH_PT = content_to_column_width(DEFAULT_FONT_PT)
 
 # mm → pt の換算で生じる丸め誤差の許容量。ちょうど収まる構成を「超過」と判定しない。
 _TOLERANCE_PT = 1e-6
+
+
+def narrow_margin_warnings(page: Page) -> list[LayoutWarning]:
+    """プリンタ・複合機で印字が欠けうるほど、用紙の端に近い余白とヘッダ / フッタの警告。
+
+    行データによらずページの宣言だけで決まるので、静的検証(`check`)もこれを直接呼ぶ。
+    """
+    margins = page.margins()
+    limit = f"{MIN_PRINTER_MARGIN.value:g}mm"
+    warnings: list[LayoutWarning] = []
+
+    sides = (
+        ("上", margins.top),
+        ("右", margins.right),
+        ("下", margins.bottom),
+        ("左", margins.left),
+    )
+    narrow = [
+        f"{name} {margin.to_pt() / PT_PER_MM:.1f}mm"
+        for name, margin in sides
+        if margin < MIN_PRINTER_MARGIN
+    ]
+    if narrow:
+        warnings.append(
+            LayoutWarning(
+                message=f"余白({'、'.join(narrow)})が {limit} より狭く、"
+                "プリンタ・複合機によっては端の印字が欠ける",
+                kind=WARNING_NARROW_MARGIN,
+            )
+        )
+
+    for name, text, margin in (
+        ("header", page.header, margins.top),
+        ("footer", page.footer, margins.bottom),
+    ):
+        # 余白そのものが狭い辺は、上で知らせている。
+        if not text or margin < MIN_PRINTER_MARGIN:
+            continue
+        # 文字は余白の中央に置く(`_page_text_margin_pt`)。行の上下の空きは欠けても困らない。
+        distance_pt = (margin.to_pt() - DEFAULT_FONT_PT) / 2
+        if distance_pt < MIN_PRINTER_MARGIN.to_pt():
+            warnings.append(
+                LayoutWarning(
+                    message=f"{name} の文字が用紙の端から {distance_pt / PT_PER_MM:.1f}mm"
+                    f"({limit} 未満)にあり、プリンタ・複合機によっては欠ける。余白を広げる",
+                    kind=WARNING_NARROW_MARGIN,
+                )
+            )
+    return warnings
 
 
 def _page_text_margin_pt(
@@ -915,6 +971,7 @@ def solve(
         sheet_name=sheet_name,
         page_breaks=[PageBreak(before_row=first_data_row + n) for n in breaks],
         column_widths={column.index + 1: width for column, width in zip(columns, widths)},
+        warnings=narrow_margin_warnings(page),
     )
     sheet = [*before, header, *below]
     for sheet_row, placed in enumerate(sheet, start=1):

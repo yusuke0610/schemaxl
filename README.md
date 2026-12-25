@@ -66,8 +66,10 @@ AllergyReport.render(rows, "report.xlsx", strict=False)  # 警告を通知して
 - `strict=True`(既定) … 警告が 1 件でもあれば `LayoutError` を送出し、**ファイルを書き出さない。**
   見切れた帳票が黙って出来上がるのを防ぐ。
 - `strict=False` … `SchemaxlWarning` として通知したうえで書き出す。
-- `Truncate` による切り詰め(`kind="truncated"`)だけは、利用者が宣言した結果なので `strict=True` でも
+- `Truncate` による切り詰め(`kind="truncated"`)は、利用者が宣言した結果なので `strict=True` でも
   止めずに `SchemaxlWarning` で通知して書き出す(情報が落ちたことは必ず知らせる)。
+- 5mm より狭い余白(`kind="narrow_margin"`)も、欠けるかどうかが印刷する機種しだいなので、
+  `strict=True` でも止めずに通知する([プリンタ・複合機の違いに備える](#プリンタ複合機の違いに備える)を参照)。
 
 警告・例外の文面には**セルの値を載せない**(ログに個人情報が残るのを防ぐため)。シート上の行・列、
 フィールド名、超過量で原因のセルを特定する。なお、Pydantic の検証エラー(`ValidationError`)は既定で
@@ -143,6 +145,7 @@ CLI は既定の近似で文字幅を測る。`render` に `measure=` を渡す�
 | `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページか Excel の行の高さの上限(409pt)に収まらない |
 | `overflow` | error | `Shrink` の `min_pt` まで縮めても `max_length` の文字列が収まらない、`overflow` の無い `Fill` 列に `max_length` の文字列が収まらない等 |
 | `truncated` | warning | 最悪ケースで `Truncate` の切り詰めが起きる |
+| `narrow_margin` | warning | 余白が 5mm より狭い、またはヘッダ / フッタの文字が用紙の端から 5mm 以内にある(機種によって欠ける) |
 | `unbounded` | warning | `max_length` の無い `str` 列・`list` 列など、表示の長さの上限が分からず検証できない列 |
 | `no_layout` | warning | `Layout` の付いていないフィールド(列にならない) |
 
@@ -283,6 +286,8 @@ class AllergyReport(Report[AllergyRow]):
   - `header` / `footer` … 各ページの上下の余白の中央に印字する 1 行の文字列。`{page}` がページ番号、`{pages}` が
     総ページ数になる(波かっこそのものは `{{` / `}}`)。余白か印字幅に入らなければ `LayoutError`。
     付けると、本文に使える高さが 1 つにつき 1mm 減る(LibreOffice で最後の行が次のページへ出るのを防ぐ)。
+  - `slack=mm(3)` … 本文を幅・高さとも 3mm 控えめに割り付ける。xlsx の余白は変わらない
+    ([プリンタ・複合機の違いに備える](#プリンタ複合機の違いに備える)を参照)。
 - `break_inside="avoid_row"` … 1 行の途中でページを割らない。
 - `repeat_header=True` … ヘッダ行を各ページの先頭で繰り返す。
 - 長さは `mm(...)` / `pt(...)` で指定する(内部基準単位は pt)。
@@ -335,6 +340,27 @@ MealReport.render(rows, "report.xlsx", info={"issued": date(2026, 9, 11), "targe
   ページごとに切り替えられない)。
 - フォント名と行の高さは、`Table(font=..., line_height=...)` の指定がブロックにも効く。
 - `schemaxl check` は `KeyValue` の項目も最悪ケースで検証する。合計は件数しだいで桁が増えるので、対象外。
+
+## プリンタ・複合機の違いに備える
+
+xlsx を紙に描くのは、印刷する PC の Excel とプリンタドライバなので、機種による違いは schemaxl からは
+分からない。違いがあっても崩れにくいように、次の 2 つを用意している。
+
+```python
+page = A4(margin=mm(15), slack=mm(3), footer="{page} / {pages}")
+```
+
+- **余白** … 多くの機種は用紙の端の数 mm に印字できない。余白が 5mm より狭い辺があると `SchemaxlWarning` で
+  知らせる(`margin` を省いたときの余白は 0)。ヘッダ / フッタの文字は余白の中央に置くので、文字が端から
+  5mm 以内に来るときも知らせる(目安として、`header` / `footer` を付ける辺の余白は 14mm 以上にする)。
+- **`slack`** … 少し大きく描かれただけで、右端の列や最後の行が次のページへ出るのを防ぐ遊び。余白を
+  広げても、印字できる領域ごと狭くなるので遊びにはならない。`Fill` 列のある表は、そのぶん右側が空く。
+  既定は 0。3mm なら、余白 15mm の A4 縦で高さ・幅とも約 1% 大きく描かれるところまで吸収する。
+
+次のものは吸収できない。
+
+- ドライバ側の拡大縮小(「用紙に合わせる」等)や、用紙・トレイの設定
+- 印刷する PC に無いフォントが別のフォントに置き換わること(文字の幅が変わり、セルの中で見切れうる)
 
 ## アーキテクチャ
 

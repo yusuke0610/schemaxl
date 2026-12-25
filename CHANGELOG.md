@@ -18,6 +18,11 @@
 - `schemaxl docs`(CLI)と `schemaxl.docs`: 宣言から帳票の仕様書(Markdown)を作る(#19)
 - `Page`: 用紙(`A3` / `A4` / `B5` / `Letter`)、辺ごとの余白(`Margin`)、ヘッダ / フッタとページ番号の指定。
   `A4(orientation=..., margin=...)` もそのまま使える(#11)
+- `Page(slack=...)`: プリンタやフォントの違いで少し大きく描かれても改ページがずれないよう、本文を控えめに
+  割り付ける遊びの指定
+- レイアウト警告 `narrow_margin`: 余白が 5mm より狭い、またはヘッダ / フッタの文字が用紙の端から 5mm 以内に
+  あると、`render` と `schemaxl check` で知らせる。`render(strict=True)` でも止めないが、
+  `schemaxl check --strict` は終了コード 1 になる(`margin` を省いた帳票も対象)
 - `FontMetricsMeasurer`: フォントファイルの文字幅で測る計測器(`pip install "schemaxl[fonts]"`)(#13)
 - `Table(font=...)`: 表全体のフォント名の指定(#13)
 - `Table(line_height=...)`: 1 行の高さ(フォントサイズに対する比)の指定
