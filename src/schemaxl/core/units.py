@@ -37,6 +37,9 @@ _CELL_PADDING_PX = 5
 # 換算の丸め誤差で、ちょうど整数の px を 1px 少なく(多く)数えないための許容量。
 _PX_TOLERANCE = 1e-6
 
+# Excel の行の高さの上限(Excel の仕様と制限)。
+MAX_ROW_HEIGHT_PT = 409.0
+
 _UNIT_TO_PT = {"mm": PT_PER_MM, "pt": 1.0}
 
 # 等価・ハッシュ・順序比較の基準にする pt の丸め桁数。

@@ -123,11 +123,20 @@ def paragraphs(text: str) -> list[str]:
 def _wrap_lines(text: str, width_pt: float, font_pt: float, measure: TextMeasurer) -> list[str]:
     """改行を含まない文字列を、空白区切りの単語を貪欲に詰めて折り返す。
 
-    単語が幅を超えれば強制分割する。
+    単語が幅を超えれば強制分割する。先頭の空白(字下げ)は幅に数え、行の終わりにはみ出した
+    空白は数えない。
     """
     lines: list[str] = []
     cur = ""
-    for word in text.split(" "):
+    words = text.lstrip(" ").split(" ")
+    indent = text[: len(text) - len(text.lstrip(" "))]
+    if indent and words[0]:
+        if measure(indent + words[0], font_pt) <= width_pt:
+            words[0] = indent + words[0]
+        else:
+            # 空白だけの行ができる(日本語なら同じ行に続くこともあるが、多いほうで数える)。
+            lines = _force_break(indent, width_pt, font_pt, measure)
+    for word in words:
         candidate = word if not cur else f"{cur} {word}"
         if cur and measure(candidate, font_pt) <= width_pt:
             cur = candidate

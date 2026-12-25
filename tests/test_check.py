@@ -97,6 +97,22 @@ def test_wrap_taller_than_a_page_is_a_layout_error() -> None:
     assert is_error(finding)
 
 
+def test_a_row_taller_than_excel_allows_is_found_before_rendering() -> None:
+    class Row(BaseModel):
+        # 1 行に 2 文字ずつで 30 行(450pt)。ページには収まるが、Excel の上限は 409pt。
+        a: Annotated[
+            str, Field(max_length=60), Layout(header="名", width=Auto(max=mm(10)), overflow=Wrap())
+        ]
+
+    class R(Report[Row]):
+        page = PAGE
+        body = Table()
+
+    finding = check(R)[0]
+    assert finding.kind == "layout_error"
+    assert "折り返した行の高さ 450.0pt が Excel の行の高さの上限 409pt" in finding.message
+
+
 def test_auto_minimums_wider_than_the_page_are_a_layout_error() -> None:
     class Row(BaseModel):
         a: Annotated[str, Field(max_length=1), Layout(header="A", width=Auto(min=mm(100)))]
@@ -414,7 +430,7 @@ def test_text_that_grows_when_uppercased_is_considered() -> None:
 
 def test_a_pattern_without_spaces_does_not_assume_word_breaks() -> None:
     layout = Layout(header="本文", width=Auto(max=pt(110)), overflow=Wrap())
-    assert kinds(_report(Annotated[str, Field(max_length=400, pattern="^[ぁ-ん]+$"), layout])) == []
-    assert kinds(_report(Annotated[str, Field(max_length=400, pattern="^[ぁ-ん ]+$"), layout])) == [
+    assert kinds(_report(Annotated[str, Field(max_length=240, pattern="^[ぁ-ん]+$"), layout])) == []
+    assert kinds(_report(Annotated[str, Field(max_length=240, pattern="^[ぁ-ん ]+$"), layout])) == [
         "layout_error"
     ]

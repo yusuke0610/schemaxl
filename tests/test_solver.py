@@ -14,7 +14,7 @@ import math
 import traceback
 from datetime import date
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 from pydantic import BaseModel
@@ -375,7 +375,7 @@ def test_first_row_moves_to_page_two_when_it_cannot_fit_under_the_header() -> No
     """ヘッダの下に入らないが 1 ページには収まる先頭行は、ヘッダ直後で改ページして送る。"""
     from schemaxl.core.solver import resolve_page_breaks
 
-    tall_header = 4 * 11.0 * LINE_HEIGHT
+    tall_header = 24 * 11.0 * LINE_HEIGHT
     h = PRINTABLE_HEIGHT_PT - tall_header + 1
     table = _one_col_table(repeat_header=False)
 
@@ -1000,3 +1000,33 @@ def test_a_column_that_does_not_wrap_is_as_wide_as_the_whole_text() -> None:
     plan = solve(PAGE, Table(bind=Row), [{"a": "一\n二"}], measure=char_measure)
     assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)
     assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)
+
+
+def _tall_rows(lines: int, **options: Any) -> list[int]:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名", width=Auto(max=mm(50)), overflow=Wrap())]
+
+    rows = [{"a": "一"}, {"a": "\n".join("一" * lines)}]
+    plan = solve(PAGE, Table(bind=Row, **options), rows, measure=char_measure)
+    return [page_break.before_row for page_break in plan.page_breaks]
+
+
+def test_a_row_taller_than_excel_allows_is_a_layout_error() -> None:
+    # ページ(約 757pt)には収まるが、Excel の行は 409pt までしか高くできない。
+    assert _tall_rows(27) == []  # 405pt
+    with pytest.raises(LayoutError, match="Excel") as exc:
+        _tall_rows(28)  # 420pt
+    assert exc.value.row == 1
+    assert exc.value.overage_pt == pytest.approx(11.0)
+    assert _tall_rows(28, line_height=1.2) == []  # 369.6pt
+
+
+def test_a_header_taller_than_excel_allows_is_a_layout_error() -> None:
+    from schemaxl.core.solver import resolve_page_breaks
+
+    with pytest.raises(LayoutError, match="Excel"):
+        resolve_page_breaks(
+            _one_col_table(repeat_header=True), {0: 15.0}, PAGE, header_height_pt=409.1
+        )

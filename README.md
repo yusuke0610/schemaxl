@@ -139,7 +139,7 @@ CLI は既定の近似で文字幅を測る。`render` に `measure=` を渡す�
 
 | kind | 重さ | 内容 |
 | --- | --- | --- |
-| `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページに収まらない |
+| `layout_error` | error | Auto 列の下限合計が印字可能幅を超える、Fill 列の下限を賄えない、折り返した行がページか Excel の行の高さの上限(409pt)に収まらない |
 | `overflow` | error | `Shrink` の `min_pt` まで縮めても `max_length` の文字列が収まらない等 |
 | `truncated` | warning | 最悪ケースで `Truncate` の切り詰めが起きる |
 | `unbounded` | warning | `max_length` の無い `str` 列・`list` 列など、表示の長さの上限が分からず検証できない列 |

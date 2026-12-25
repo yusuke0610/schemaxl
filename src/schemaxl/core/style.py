@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-import math
 import re
+import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
@@ -54,7 +54,8 @@ def check_line_height(line_height: Any) -> None:
     """1 行の高さの指定を検査する。1 未満では文字そのものが入らない。"""
     if isinstance(line_height, bool) or not isinstance(line_height, (int, float)):
         raise TypeError(f"line_height は数値で指定する: {line_height!r}")
-    if not (math.isfinite(line_height) and line_height >= 1):
+    # NaN・無限大と、float にできない大きさの整数もここで落ちる。
+    if not 1 <= line_height <= sys.float_info.max:
         raise ValueError(f"line_height は 1 以上で指定する: {line_height!r}")
 
 

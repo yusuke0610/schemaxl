@@ -104,6 +104,7 @@ def test_styled_plan_is_json_serializable() -> None:
         (lambda: Table(line_height=0.9), "line_height"),
         (lambda: Table(line_height=float("inf")), "line_height"),
         (lambda: Table(line_height=float("nan")), "line_height"),
+        (lambda: Table(line_height=10**400), "line_height"),
         (lambda: Table(font="あ" * 32), "font"),
         (lambda: Table(font="游\x0bゴシック"), "font"),
     ],

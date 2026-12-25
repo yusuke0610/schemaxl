@@ -32,6 +32,7 @@ from schemaxl.core.overflow import (
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
 from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_line_height, check_table_style
 from schemaxl.core.units import (
+    MAX_ROW_HEIGHT_PT,
     column_to_content_width,
     content_to_column_width,
     mm,
@@ -266,6 +267,18 @@ def resolve_row_heights(
     return heights
 
 
+def _check_row_height(height_pt: float, name: str, *, row: int | None = None) -> None:
+    """Excel が表示できる高さを超える行を LayoutError にする。黙って書くと下の行が見切れる。"""
+    overage = height_pt - MAX_ROW_HEIGHT_PT
+    if overage > _TOLERANCE_PT:
+        raise LayoutError(
+            f"{name}の高さ {height_pt:.1f}pt が Excel の行の高さの上限 {MAX_ROW_HEIGHT_PT:.0f}pt "
+            f"を {overage:.1f}pt 超過",
+            overage_pt=overage,
+            row=row,
+        )
+
+
 def resolve_page_breaks(
     table: Table,
     row_heights: dict[int, float],
@@ -281,6 +294,7 @@ def resolve_page_breaks(
     `header_height_pt` を省略すると 1 行ぶんとみなす(ヘッダが折り返す場合は
     `solve` が実際の高さを渡す。渡さないと繰り返しヘッダのぶんを過小に見積もる)。
     1 行だけでページに収まらない場合は LayoutError(仕様決定3)。ヘッダだけで収まらない場合も同じ。
+    ページに収まっても、Excel の行の高さの上限を超える行は LayoutError。
 
     `break_inside` は現在 "avoid_row" しか取れない。`Table` は生成時に他の値を拒否するが、
     可変なので生成後に書き換えられうる。黙って avoid_row として扱わないよう、ここでも拒否する。
@@ -298,6 +312,7 @@ def resolve_page_breaks(
             f"を {overage:.1f}pt 超過",
             overage_pt=overage,
         )
+    _check_row_height(header_pt, "ヘッダ")
     available = printable_height - (header_pt if table.repeat_header else 0.0)
 
     breaks: list[int] = []
@@ -313,6 +328,7 @@ def resolve_page_breaks(
                 overage_pt=overage,
                 row=row_index,
             )
+        _check_row_height(height, f"行 {row_index} ", row=row_index)
         if used > 0.0 and used + height > available:
             breaks.append(row_index)
             used = 0.0
