@@ -1,0 +1,73 @@
+{
+  "cells": [
+    {"row": 1, "col": 1, "value": "児童名", "font_pt": 11.0, "wrap": true, "bold": true, "align": "center", "background": "#DDEBF7", "border": "thin"},
+    {"row": 1, "col": 2, "value": "アレルゲン", "font_pt": 11.0, "bold": true, "align": "center", "background": "#DDEBF7", "border": "thin"},
+    {"row": 2, "col": 1, "value": "ああああああああああああああああああああああああああああああ", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 2, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
+    {"row": 3, "col": 1, "value": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 3, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
+    {"row": 4, "col": 1, "value": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiii", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 4, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"},
+    {"row": 5, "col": 1, "value": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 5, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
+    {"row": 6, "col": 1, "value": "あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ ", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 6, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
+    {"row": 7, "col": 1, "value": "漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字か", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 7, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"},
+    {"row": 8, "col": 1, "value": "word word word word word word ", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 8, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
+    {"row": 9, "col": 1, "value": "WWWWWWWWWW WWWWWWWWWW WWWWWWWW", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 9, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
+    {"row": 10, "col": 1, "value": "あああああああああああああああああああああああああああああ ", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 10, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"},
+    {"row": 11, "col": 1, "value": "                              ", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 11, "col": 2, "value": "", "font_pt": 11.0, "border": "thin"},
+    {"row": 12, "col": 1, "value": "あ", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 12, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ", "font_pt": 9.9, "border": "thin"},
+    {"row": 13, "col": 1, "value": "", "font_pt": 11.0, "wrap": true, "border": "thin"},
+    {"row": 13, "col": 2, "value": "ああああああああああああああああああああああああああああああああああああああああ、WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW、iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii、😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀、あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ あ 、漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな交じり文 漢字かな、word word word word word word word word 、WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWW、あああああああああああああああああああああああああああああああああああああああ 、                                        、あ、", "font_pt": 8, "border": "thin"}
+  ],
+  "page_breaks": [],
+  "column_widths": {
+    "1": 15.2532,
+    "2": 76.2658
+  },
+  "row_heights": {
+    "1": 15.0,
+    "2": 75.0,
+    "3": 45.0,
+    "4": 45.0,
+    "5": 75.0,
+    "6": 60.0,
+    "7": 90.0,
+    "8": 45.0,
+    "9": 45.0,
+    "10": 75.0,
+    "11": 15.0,
+    "12": 15.0,
+    "13": 15.0
+  },
+  "header_rows": 1,
+  "page": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "width_pt": 595.2756,
+    "height_pt": 841.8898,
+    "margin_top_pt": 42.5197,
+    "margin_right_pt": 42.5197,
+    "margin_bottom_pt": 42.5197,
+    "margin_left_pt": 42.5197
+  },
+  "print_area": {
+    "first_row": 1,
+    "first_col": 1,
+    "last_row": 13,
+    "last_col": 2
+  },
+  "warnings": [
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 4, "col": 2, "overage_pt": 2000.0},
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 7, "col": 2, "overage_pt": 2000.0},
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 10, "col": 2, "overage_pt": 2000.0},
+    {"message": "min_pt=8pt でも幅 396.0pt に収まらない", "kind": "overflow", "field_name": "allergens", "row": 13, "col": 2, "overage_pt": 2000.0}
+  ]
+}
