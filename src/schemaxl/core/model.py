@@ -33,6 +33,15 @@ from schemaxl.core.errors import (
     SchemaxlWarning,
 )
 from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, default_measure, normalize
+from schemaxl.core.style import (
+    BorderStyle,
+    HeaderStyle,
+    HorizontalAlign,
+    VerticalAlign,
+    check_align,
+    check_bold,
+    check_table_style,
+)
 from schemaxl.core.units import Length
 from schemaxl.core.values import CellValue, check_number_format, check_text, to_cell_value
 
@@ -123,6 +132,10 @@ class Layout:
     join: str | None = None  # list 値を 1 セルへ結合する際の区切り文字
     # Excel の表示書式("#,##0" / "yyyy/mm/dd" 等)。幅はこの書式で表示した文字列で測る。
     number_format: str | None = None
+    # データセルの見た目。align 未指定なら Excel の既定(文字は左、数値・日付は右)。
+    align: HorizontalAlign | None = None
+    valign: VerticalAlign | None = None
+    bold: bool = False
 
     def __post_init__(self) -> None:
         # 表示を再現できない書式は幅を見積もれないので、宣言の時点で拒否する。
@@ -131,6 +144,8 @@ class Layout:
         check_text(self.header, "header")
         if self.join is not None:
             check_text(self.join, "join")
+        check_align(self.align, self.valign)
+        check_bold(self.bold)
 
 
 # --- ページ設定 -----------------------------------------------------------
@@ -161,8 +176,13 @@ class Table:
     # 1 データ行を複数シート行へ分割する行モデルが要る(Block 階層 #16 と併せて設計する)。
     break_inside: Literal["avoid_row"] = "avoid_row"
     repeat_header: bool = True
+    # ヘッダ行の書式。未指定なら標準の見た目(太字・背景色なし)。
+    header_style: HeaderStyle | None = None
+    # 表全体(ヘッダと全データ行)に引く格子の線種。未指定なら罫線なし。
+    border: BorderStyle | None = None
 
     def __post_init__(self) -> None:
+        check_table_style(self.header_style, self.border)
         # 型を狭めても mypy を通さない利用者には届かない。黙って無視せず生成時に拒否する。
         if self.break_inside != "avoid_row":
             raise ValueError(
@@ -188,6 +208,9 @@ class Column:
     overflow: OverflowStrategy | None
     join: str | None
     number_format: str | None = None
+    align: HorizontalAlign | None = None
+    valign: VerticalAlign | None = None
+    bold: bool = False
 
 
 def columns_of(model: type[Any]) -> list[Column]:
@@ -209,7 +232,18 @@ def columns_of(model: type[Any]) -> list[Column]:
         overflow = normalize(layout.overflow) if layout.overflow is not None else None
         width = normalize_width(layout.width) if layout.width is not None else Auto()
         columns.append(
-            Column(index, name, layout.header, width, overflow, layout.join, layout.number_format)
+            Column(
+                index=index,
+                field_name=name,
+                header=layout.header,
+                width=width,
+                overflow=overflow,
+                join=layout.join,
+                number_format=layout.number_format,
+                align=layout.align,
+                valign=layout.valign,
+                bold=layout.bold,
+            )
         )
         index += 1
     return columns

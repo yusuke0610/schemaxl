@@ -18,6 +18,7 @@ from schemaxl.core.model import (
 )
 from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
 from schemaxl.core.plan import PlacementPlan
+from schemaxl.core.style import HeaderStyle
 from schemaxl.core.units import mm, pt
 
 __all__ = [
@@ -25,6 +26,7 @@ __all__ = [
     "Auto",
     "Backend",
     "Fill",
+    "HeaderStyle",
     "Layout",
     "PlacementPlan",
     "Report",

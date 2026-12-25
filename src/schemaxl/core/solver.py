@@ -29,6 +29,7 @@ from schemaxl.core.overflow import (
     fit,
 )
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
+from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_table_style
 from schemaxl.core.units import mm, pt_to_excel_column_width, pt_to_excel_row_height
 from schemaxl.core.values import CellValue
 
@@ -429,6 +430,8 @@ def solve(
     へ写して PlacementPlan を組み立てる。幅は Excel 列幅単位、高さは pt へ変換して載せる。
     `sheet_name` はそのまま plan に載せる(backend が自分で決めないように)。
     """
+    # Table は生成後に書き換えられるので、宣言時の検査をここでも通す。
+    check_table_style(table.header_style, table.border)
     columns = _columns(table)
     column_widths_pt = resolve_column_widths(table, rows, page, measure=measure)
     row_heights_pt = resolve_row_heights(table, rows, column_widths_pt, measure=measure)
@@ -452,7 +455,8 @@ def solve(
         sheet_name=sheet_name,
     )
 
-    # ヘッダ行。
+    # ヘッダ行。位置の指定が無ければ、その列のデータに揃える。
+    header_style = table.header_style if table.header_style is not None else HeaderStyle()
     for column, header in zip(columns, headers):
         plan.warnings.extend(header.warnings)
         plan.cells.append(
@@ -462,6 +466,11 @@ def solve(
                 value=header.text,
                 font_pt=header.font_pt,
                 wrap=header.wrap,
+                bold=header_style.bold,
+                align=header_style.align or column.align,
+                valign=header_style.valign or column.valign or DEFAULT_VALIGN,
+                background=header_style.background,
+                border=table.border,
             )
         )
     plan.row_heights[header_row] = pt_to_excel_row_height(header_height_pt)
@@ -492,6 +501,10 @@ def solve(
                     number_format=value.number_format,
                     font_pt=resolved.font_pt,
                     wrap=resolved.wrap,
+                    bold=column.bold,
+                    align=column.align,
+                    valign=column.valign or DEFAULT_VALIGN,
+                    border=table.border,
                 )
             )
 

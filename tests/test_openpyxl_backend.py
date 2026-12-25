@@ -286,3 +286,61 @@ def test_empty_text_is_written_as_text_but_reads_back_as_none(tmp_path) -> None:
     path = tmp_path / "out.xlsx"
     write_xlsx(PlacementPlan(cells=[CellPlacement(row=1, col=1, value="")]), path)
     assert load_workbook(path).active["A1"].value is None
+
+
+def test_styles_are_written_and_read_back(tmp_path) -> None:
+    path = tmp_path / "out.xlsx"
+    styled = CellPlacement(
+        row=1,
+        col=1,
+        value="金額",
+        font_pt=9,
+        wrap=True,
+        bold=True,
+        align="right",
+        valign="center",
+        background="#DDEBF7",
+        border="thin",
+    )
+    write_xlsx(PlacementPlan(cells=[styled, CellPlacement(row=1, col=2, value="備考")]), path)
+
+    sheet = load_workbook(path).active
+    cell, plain = sheet["A1"], sheet["B1"]
+    assert (cell.font.size, cell.font.bold) == (9, True)
+    alignment = cell.alignment
+    assert (alignment.horizontal, alignment.vertical, alignment.wrap_text) == (
+        "right",
+        "center",
+        True,
+    )
+    assert (cell.fill.fill_type, cell.fill.fgColor.rgb[-6:]) == ("solid", "DDEBF7")
+    sides = (cell.border.left, cell.border.right, cell.border.top, cell.border.bottom)
+    assert [side.style for side in sides] == ["thin"] * 4
+
+    assert (plain.font.bold, plain.fill.fill_type) == (False, None)
+    assert (plain.alignment.horizontal, plain.alignment.vertical) == (None, "top")
+    assert plain.border.left.style is None
+
+
+@pytest.mark.parametrize(
+    ("font_pt", "bold", "size"), [(None, True, 11), (8, False, 8), (8, True, 8)]
+)
+def test_only_the_declared_font_properties_change(tmp_path, font_pt, bold, size) -> None:
+    path = tmp_path / "out.xlsx"
+    cells = [CellPlacement(row=1, col=1, value="合計", font_pt=font_pt, bold=bold)]
+    write_xlsx(PlacementPlan(cells=cells), path)
+    sheet = load_workbook(path).active
+    font, default = sheet["A1"].font, sheet["Z9"].font
+    assert (font.bold, font.size) == (bold, size)
+    assert font.name is not None
+    assert (font.name, font.scheme) == (default.name, default.scheme)
+
+
+def test_border_surrounds_the_whole_merged_range(tmp_path) -> None:
+    path = tmp_path / "out.xlsx"
+    cells = [CellPlacement(row=1, col=1, col_span=3, value="表題", border="thin")]
+    write_xlsx(PlacementPlan(cells=cells), path)
+    sheet = load_workbook(path).active
+    assert sheet["A1"].border.left.style == "thin"
+    assert sheet["B1"].border.top.style == "thin"
+    assert sheet["C1"].border.right.style == "thin"

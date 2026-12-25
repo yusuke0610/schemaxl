@@ -11,6 +11,7 @@
 ### Added
 
 - `schemaxl check`(CLI)と `schemaxl.check`: データなしで、宣言だけから紙に収まらない構成を検出する(#14)
+- 書式の宣言: `Layout` の `align` / `valign` / `bold`、`Table` の `header_style`(`HeaderStyle`)と `border`(#10)
 - overflow 戦略 `Truncate`: 収まる位置で切り詰めて省略記号を付す(#15)
 - `Report.plan`、`Report.render` の `measure` / `backend` / `sheet_name`、`Backend` プロトコル(#12)
 - `Layout.number_format`: Excel の表示書式の指定(#9)
@@ -35,6 +36,7 @@
   外部から受け取ったデータが数式として実行されるのを防ぐ(#29)
 - Excel に書けない文字(制御文字など)を含む値・ヘッダ・シート名を、位置と文字の番号を示す `ValueError` に
   する。これまでは例外の文面に値が出るか、開けないファイルができていた
+- 書き出したセルからフォント名が消えていたのを直し、Excel の標準フォントのままにする
 - シート名の検査で出す例外の文面に、シート名そのものを載せない
 - 未対応の `break_inside="auto"` を黙って無視せず `ValueError` にする(#4)
 - ヘッダだけでページに収まらない帳票を `LayoutError` にする
