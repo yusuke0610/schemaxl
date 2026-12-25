@@ -264,6 +264,36 @@ def _content_width_pt(
     return content_to_column_width(max(measure(text, DEFAULT_FONT_PT) for text in texts))
 
 
+def resolve_auto_width(
+    table: Table,
+    column: Column,
+    rows: list[Any],
+    page: Page,
+    *,
+    column_count: int,
+    measure: TextMeasurer = default_measure,
+    labels: Sequence[str] = (),
+    header_row: int = 1,
+) -> float:
+    """Auto 列 1 つの幅 pt。`column_count` は表の列数。ほかは `resolve_column_widths` と同じ。"""
+    min_pt = 0.0
+    cap_pt: float | None = None
+    if isinstance(column.width, AutoWidth):
+        if column.width.min is not None:
+            min_pt = column.width.min.to_pt()
+        printable_width, _ = page.printable_size_pt()
+        cap_pt = _auto_cap_pt(
+            column.width, column.overflow is not None, printable_width, column_count
+        )
+    first_labels = (*labels, table.total_label or "") if column.index == 0 else ()
+    content_pt = _content_width_pt(
+        column, rows, measure, labels=first_labels, header_row=header_row
+    )
+    if cap_pt is not None:
+        content_pt = min(content_pt, cap_pt)
+    return max(min_pt, content_pt)
+
+
 def resolve_column_widths(
     table: Table,
     rows: list[Any],
@@ -298,21 +328,16 @@ def resolve_column_widths(
         if isinstance(column.width, FillWidth):
             fill_columns.append((column, column.width))
             continue
-        min_pt = 0.0
-        cap_pt: float | None = None
-        if isinstance(column.width, AutoWidth):
-            if column.width.min is not None:
-                min_pt = column.width.min.to_pt()
-            cap_pt = _auto_cap_pt(
-                column.width, column.overflow is not None, printable_width, len(columns)
-            )
-        first_labels = (*labels, table.total_label or "") if column.index == 0 else ()
-        content_pt = _content_width_pt(
-            column, rows, measure, labels=first_labels, header_row=header_row
+        width = resolve_auto_width(
+            table,
+            column,
+            rows,
+            page,
+            column_count=len(columns),
+            measure=measure,
+            labels=labels,
+            header_row=header_row,
         )
-        if cap_pt is not None:
-            content_pt = min(content_pt, cap_pt)
-        width = max(min_pt, content_pt)
         widths[column.index] = width
         fixed_total += width
 

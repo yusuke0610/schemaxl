@@ -5,7 +5,15 @@ from datetime import date
 from typing import Annotated, Any, Literal
 
 import pytest
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    AliasChoices,
+    AliasPath,
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 from schemaxl import (
@@ -17,12 +25,14 @@ from schemaxl import (
     Margin,
     Report,
     Shrink,
+    Spacer,
     Table,
     Text,
     Truncate,
     Wrap,
     mm,
     profile,
+    pt,
 )
 from schemaxl.core.errors import LayoutError
 from schemaxl.core.profile import ProfileFinding
@@ -153,6 +163,55 @@ def test_values_that_cannot_be_written() -> None:
     assert not result.ok
 
 
+def test_errors_from_the_value_itself_are_not_shown() -> None:
+    class Odd:
+        def __str__(self) -> str:
+            raise ValueError("秘密")
+
+    class Holder(BaseModel):
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+        value: Annotated[Any, Layout(header="値")]
+
+    [finding] = profile(_report(Holder), [(Odd(),), ("a",)]).findings
+    assert (finding.kind, finding.rows) == ("unwritable", (0,))
+    assert finding.message == "値をセルに書く形へ変換できない"
+
+
+def test_rows_of_the_wrong_length_do_not_stop_the_rest() -> None:
+    result = profile(Sample, [("a",), ("a", None, 1), ("長すぎる名前", None, 1), ("b", None)])
+    assert [(f.kind, f.field_name, f.rows) for f in result.findings] == [
+        ("invalid", "name", (2,)),
+        ("invalid", None, (0,)),
+        ("invalid", None, (3,)),
+    ]
+    assert "要素数 1 が" in result.findings[1].message
+
+
+def test_every_alias_is_resolved_to_the_field() -> None:
+    class Aliased(BaseModel):
+        value: Annotated[
+            int,
+            Field(validation_alias=AliasChoices("value", "other", AliasPath("data", 1))),
+            Layout(header="値"),
+        ]
+
+    rows = [{"value": "x"}, {"other": "x"}, {"data": [1, "x"]}, {"other": 1}]
+    [finding] = profile(_report(Aliased), rows).findings
+    assert (finding.field_name, finding.rows) == ("value", (0, 1, 2))
+    assert finding.message.startswith("int_parsing: ")
+
+
+def test_unknown_keys_are_not_shown() -> None:
+    class Closed(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        value: Annotated[int, Layout(header="値")]
+
+    result = profile(_report(Closed), [{"value": 1, "秘密": 2}])
+    [finding] = result.findings
+    assert finding.field_name is None and finding.message.startswith("extra_forbidden")
+    assert "秘密" not in repr(result)
+
+
 def test_nan_is_reported() -> None:
     class Number(BaseModel):
         value: Annotated[float, Layout(header="値")]
@@ -229,6 +288,31 @@ def test_the_growing_column_is_blamed_for_the_width() -> None:
     assert (finding.field_name, finding.rows) == ("code", (0,))
 
 
+def test_the_column_that_grows_is_blamed_not_the_widest() -> None:
+    class Heading(BaseModel):
+        a: Annotated[str, Layout(header="あ" * 30, width=Auto())]
+        b: Annotated[str, Layout(header="b", width=Auto())]
+        c: Annotated[str, Layout(header="c", width=Auto(max=mm(100)), overflow=Wrap())] = ""
+
+    # a の値はヘッダより短いので、列は広がらない。
+    result = profile(_report(Heading), [("あ" * 25, "あ" * 20, ""), ("あ" * 25, "", "あ" * 40)])
+    assert _found(result) == {("layout_error", "b"): (0,), ("layout_error", "c"): (1,)}
+
+
+def test_numbers_do_not_count_as_wrapped_lines() -> None:
+    class Both(BaseModel):
+        number: Annotated[
+            int,
+            Layout(
+                header="n", width=Auto(max=pt(12)), overflow=Wrap(), number_format="0." + "0" * 30
+            ),
+        ]
+        text: Annotated[str, Layout(header="文", width=Fill, overflow=Wrap())]
+
+    result = profile(_report(Both), [(123456789012345, "\n".join("あ" * 29))])
+    assert _found(result) == {("layout_error", "text"): (0,)}
+
+
 def test_repeated_header_leaves_less_room_for_a_row() -> None:
     class Low(BaseModel):
         text: Annotated[str, Layout(header="長い見出し" * 5, width=Fill, overflow=Wrap())]
@@ -272,15 +356,36 @@ def test_columns_that_fit_alone_but_not_together() -> None:
     assert "レイアウトが解けない: 列幅合計" in finding.message
 
 
-def test_first_row_that_does_not_fit_below_the_blocks() -> None:
+def test_first_rows_that_do_not_fit_below_the_blocks() -> None:
     class Tall(BaseModel):
         text: Annotated[str, Layout(header="文", width=Fill, overflow=Wrap())]
+        code: Annotated[str, Layout(header="番号", width=Auto(max=mm(20)), overflow=Shrink(8))] = ""
 
+    # 20 行の行は、1 ページには入るが、表題の下の残りには入らない。
     body = [*(Text("表題", font_pt=60) for _ in range(6)), Table(bind=Tall)]
-    rows = [("\x0b",), ("あ\n" * 20,), ("い",)]
+    tall = "\n".join("あ" * 20)
+    rows = [("\x0b", ""), (tall, ""), (tall + "\nい", ""), ("い", ""), (tall, ""), ("う", "9" * 60)]
     result = profile(_report(Tall, body), rows)
-    assert _found(result) == {("unwritable", "text"): (0,), ("layout_error", None): (1,)}
-    assert "行の高さ" in result.findings[1].message
+    # 4 件目は入るので、同じ高さの 5 件目は 2 ページ目に置ける。その後の見切れも調べる。
+    assert [(f.kind, f.field_name, f.rows) for f in result.findings] == [
+        ("unwritable", "text", (0,)),
+        ("layout_error", "text", (1, 2)),
+        ("overflow", "code", (5,)),
+    ]
+    assert result.findings[1].message.startswith("最初の行として")
+    [alone] = profile(_report(Tall, body), [(tall + "\nい", "")]).findings
+    assert alone.overage_pt == pytest.approx(result.findings[1].overage_pt)
+
+
+def test_blocks_that_leave_no_room_are_not_blamed_on_rows() -> None:
+    class Small(BaseModel):
+        text: Annotated[str, Layout(header="文", width=Fill, overflow=Wrap())]
+
+    # A4 縦の余白 15mm は約 757pt。表の前のブロックとヘッダで、残りを 1 行ぶん未満にする。
+    body = [Spacer(pt(370)), Spacer(pt(360)), Table(bind=Small)]
+    [finding] = profile(_report(Small, body), [("い",), ("う",)]).findings
+    assert (finding.kind, finding.field_name, finding.rows) == ("layout_error", None, ())
+    assert finding.message == "表の前のブロックとヘッダの下に、1 行も置けない"
 
 
 def test_problems_outside_the_data_rows_have_no_rows() -> None:

@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import AliasChoices, AliasPath, ValidationError
 
 from schemaxl.core.errors import (
     WARNING_INVALID,
@@ -35,14 +35,17 @@ from schemaxl.core.model import (
     Column,
     Report,
     RowInput,
+    RowShapeError,
     _coerce_info,
     _coerce_row,
+    _field_names,
     cell_value,
     columns_of,
 )
-from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, Wrap, default_measure, fit
+from schemaxl.core.overflow import TextMeasurer, Wrap, default_measure, fit
 from schemaxl.core.page import Page
 from schemaxl.core.plan import PlacementPlan
+from schemaxl.core.values import CellValueError
 
 # `describe` に載せる行番号の数。
 _SHOWN_ROWS = 5
@@ -178,13 +181,7 @@ def _validate(
     model: type[Any], rows: list[RowInput]
 ) -> tuple[dict[int, Any], list[ProfileFinding]]:
     """行モデルの検証。通った行(添字 → 変換後の行)と、検証エラーを列・制約ごとにまとめたもの。"""
-    fields: dict[str, Any] = getattr(model, "model_fields", {})
-    # Pydantic はエラーの場所を別名(alias)で返す。
-    names = {
-        alias: name
-        for name, info in fields.items()
-        if isinstance(alias := info.validation_alias, str)
-    }
+    places = _places(model)
     valid: dict[int, Any] = {}
     groups = _Groups()
     longest: dict[tuple[str | None, str], int] = {}
@@ -192,11 +189,12 @@ def _validate(
     for n, row in enumerate(rows):
         try:
             valid[n] = _coerce_row(model, row)
+        except RowShapeError as error:
+            errors.append((n, None, str(error), None))
         except ValidationError as error:
             for details in error.errors():
-                place = details["loc"]
-                name = names.get(str(place[0]), str(place[0])) if place else None
-                problem = _describe_error(details)
+                name, inner = _locate(places, details["loc"])
+                problem = _describe_error(details, inner)
                 errors.append((n, name, problem, _TOO_LONG.get(details["type"])))
                 length = _length(details)
                 if length is not None:
@@ -205,7 +203,36 @@ def _validate(
         length = longest.get((name, problem))
         measured = f"(渡された値の最長は {length:,} {unit})" if length is not None else ""
         groups.add(WARNING_INVALID, name, problem, problem + measured, n)
-    return valid, groups.findings(fields)
+    return valid, groups.findings(_field_names(model))
+
+
+def _places(model: type[Any]) -> list[tuple[tuple[Any, ...], str]]:
+    """Pydantic が返すエラーの場所と、フィールド名の対応。場所はフィールド名か別名(alias)になる。"""
+    places: list[tuple[tuple[Any, ...], str]] = []
+    fields: dict[str, Any] = getattr(model, "model_fields", {})
+    for name, info in fields.items():
+        alias = info.validation_alias
+        for choice in alias.choices if isinstance(alias, AliasChoices) else [alias]:
+            if isinstance(choice, AliasPath):
+                places.append((tuple(choice.path), name))
+            elif choice is not None:
+                places.append(((choice,), name))
+    places += [((name,), name) for name in _field_names(model)]
+    # `a` と `a.b` が別のフィールドを指すこともあるので、長く一致するほうを選ぶ。
+    return sorted(places, key=lambda place: -len(place[0]))
+
+
+def _locate(
+    places: list[tuple[tuple[Any, ...], str]], loc: tuple[Any, ...]
+) -> tuple[str | None, tuple[Any, ...]]:
+    """エラーの場所を(フィールド名, フィールドの中での位置)に分ける。
+
+    どのフィールドでもない場所(宣言に無いキーなど)は、データ由来の文字列なので名前にしない。
+    """
+    for path, name in places:
+        if loc[: len(path)] == path:
+            return name, loc[len(path) :]
+    return None, ()
 
 
 def _length(details: Mapping[str, Any]) -> int | None:
@@ -218,11 +245,11 @@ def _length(details: Mapping[str, Any]) -> int | None:
     return None  # 数値を文字列に変換した等。渡された値の長さは数えられない
 
 
-def _describe_error(details: Mapping[str, Any]) -> str:
-    """検証エラー 1 件の説明。渡された値は含めない。"""
+def _describe_error(details: Mapping[str, Any], inner: tuple[Any, ...]) -> str:
+    """検証エラー 1 件の説明。渡された値は含めない。`inner` はフィールドの中での位置。"""
     kind: str = details["type"]
     context: dict[str, Any] = details.get("ctx", {})
-    of_item = "要素が " if any(isinstance(part, int) for part in details["loc"][1:]) else ""
+    of_item = "要素が " if any(isinstance(part, int) for part in inner) else ""
     if kind in _TOO_LONG:
         return f"{of_item}max_length={context['max_length']} を超える"
     if kind == "missing":
@@ -248,7 +275,12 @@ def _check_cells(
                 cell_value(column, row)
             except ValueError as error:
                 failed = True
-                message = str(error).removeprefix(f"{column.field_name}: ")
+                # 値の `__str__` などが送出したものは、文面に何が入るか分からない。
+                message = (
+                    str(error).removeprefix(f"{column.field_name}: ")
+                    if isinstance(error, CellValueError)
+                    else "値をセルに書く形へ変換できない"
+                )
                 groups.add(WARNING_UNWRITABLE, column.field_name, None, message, n)
         if not failed:
             writable[n] = row
@@ -274,22 +306,18 @@ def _check_layout(
         try:
             plan = solve(page, body, list(rows.values()), info=info, measure=measure)
         except LayoutError as error:
-            misfits = _misfits(page, body, columns, rows, measure)
+            misfits = _misfits(page, body, columns, rows, measure, error)
             if misfits:
                 findings += misfits
                 excluded = {n for finding in misfits for n in finding.rows}
                 rows = {n: row for n, row in rows.items() if n not in excluded}
                 continue
-            # 1 行だけを取り出すと収まる。列幅の合計、ヘッダや表の前後のブロックなどが原因。
+            # 列幅の合計、ヘッダや表の前後のブロックなど、どの行のせいとも言えないもの。
             message = f"レイアウトが解けない: {error}"
-            at: tuple[int, ...] = ()
             if error.row is not None:
-                message = message.replace(f"行 {error.row} の", "行の", 1)
-                at = (indexes[error.row],)
-            return [
-                *findings,
-                ProfileFinding(message, WARNING_LAYOUT_ERROR, None, at, error.overage_pt),
-            ]
+                message = "表の前のブロックとヘッダの下に、1 行も置けない"
+            finding = ProfileFinding(message, WARNING_LAYOUT_ERROR, overage_pt=error.overage_pt)
+            return [*findings, finding]
         return findings + _summarize(plan, indexes, field_names)
 
 
@@ -320,10 +348,15 @@ def _misfits(
     columns: list[Column],
     rows: dict[int, Any],
     measure: TextMeasurer,
+    cause: LayoutError,
 ) -> list[ProfileFinding]:
-    """それだけでレイアウトが解けなくなる行。幅で解けない行があれば、高さは調べない。"""
+    """レイアウトが解けない原因になっている行。`cause` は `solve` が送出したもの。
+
+    幅で解けない行があれば、高さは調べない(除いた後の列幅で、呼び出し側がもう一度調べる)。
+    """
     from schemaxl.core.solver import (
         key_value_labels,
+        resolve_auto_width,
         resolve_column_widths,
         resolve_header_height,
         resolve_page_breaks,
@@ -333,13 +366,16 @@ def _misfits(
 
     table = body.table
     labels = key_value_labels(body)
+    field_names = [column.field_name for column in columns]
     groups = _Groups()
-
-    def text(column: Column, row: Any) -> str:
-        return cell_value(column, row).display
 
     def widths_of(some: list[Any]) -> dict[int, float]:
         return resolve_column_widths(table, some, page, measure=measure, labels=labels)
+
+    def auto_width(column: Column, some: list[Any]) -> float:
+        return resolve_auto_width(
+            table, column, some, page, column_count=len(columns), measure=measure, labels=labels
+        )
 
     try:
         widths = widths_of(list(rows.values()))
@@ -348,46 +384,72 @@ def _misfits(
             widths_of([])
         except LayoutError:  # データが無くても解けない。行のせいではない
             return []
-        # overflow の無い Auto 列は、内容の幅だけ広がる。
-        growing = [c for c in columns if isinstance(c.width, Auto) and c.overflow is None]
+        # データが無いときの幅。ここからいちばん広がる列を原因とみなす。
+        narrowest = {c.index: auto_width(c, []) for c in columns if isinstance(c.width, Auto)}
         for n, row in rows.items():
             try:
                 widths_of([row])
             except LayoutError as error:
-                widest = max(
-                    growing, key=lambda c: measure(text(c, row), DEFAULT_FONT_PT), default=None
-                )
+                grown = {i: auto_width(columns[i], [row]) - pt for i, pt in narrowest.items()}
                 groups.add(
                     WARNING_LAYOUT_ERROR,
-                    widest.field_name if widest is not None else None,
+                    field_names[max(grown, key=grown.__getitem__)],
                     "width",
                     "この行だけで、列幅の合計が用紙の幅を超える",
                     n,
                     error.overage_pt,
                 )
-        return groups.findings(column.field_name for column in columns)
+        return groups.findings(field_names)
+
+    def heights_of(some: list[Any]) -> list[float]:
+        return list(resolve_row_heights(table, some, widths, measure=measure).values())
+
+    def tallest(row: Any) -> str:
+        """いちばん高いセルの列。"""
+
+        def line_count(column: Column) -> int:
+            cell = cell_value(column, row)
+            if not isinstance(column.overflow, Wrap) or not cell.wrappable:
+                return 1
+            width_pt = usable_width_pt(widths[column.index])
+            return len(fit(cell.display, width_pt, column.overflow, measure=measure).lines)
+
+        return max(columns, key=line_count).field_name
 
     header_pt = resolve_header_height(table, widths, measure=measure)
-    heights = resolve_row_heights(table, list(rows.values()), widths, measure=measure)
-    wrapped = [c for c in columns if isinstance(c.overflow, Wrap)]
-
-    def line_count(column: Column, row: Any) -> int:
-        width_pt = usable_width_pt(widths[column.index])
-        return len(fit(text(column, row), width_pt, Wrap(), measure=measure).lines)
-
-    for (n, row), height in zip(rows.items(), heights.values()):
+    heights = heights_of(list(rows.values()))
+    for (n, row), height in zip(rows.items(), heights):
         try:
             resolve_page_breaks(table, {0: height}, page, header_height_pt=header_pt)
         except LayoutError as error:
             if error.row is None:  # ヘッダだけで収まらない。行のせいではない
                 break
-            tallest = max(wrapped, key=lambda c: line_count(c, row), default=None)
             groups.add(
                 WARNING_LAYOUT_ERROR,
-                tallest.field_name if tallest is not None else None,
+                tallest(row),
                 "height",
                 "折り返した行の高さが、1 ページか Excel の行の高さの上限(409pt)に収まらない",
                 n,
                 error.overage_pt,
             )
-    return groups.findings(column.field_name for column in columns)
+    found = groups.findings(field_names)
+    if found or cause.row is None or cause.overage_pt is None:
+        return found
+
+    # どの行も 1 ページには入るので、最初の行が、表の前のブロックの下の残りに入らない場合。
+    # その行を除くと次の行が最初になるので、入る行が出てくるまでをまとめて原因とする。
+    room_pt = heights[cause.row] - cause.overage_pt
+    if min(heights_of([{}])) > room_pt:  # 空の行も入らない。行のせいではない
+        return []
+    for (n, row), height in zip(rows.items(), heights):
+        if height <= room_pt:
+            break
+        groups.add(
+            WARNING_LAYOUT_ERROR,
+            tallest(row),
+            "first",
+            "最初の行として、表の前のブロックとヘッダの下に収まらない",
+            n,
+            height - room_pt,
+        )
+    return groups.findings(field_names)
