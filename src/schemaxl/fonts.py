@@ -46,8 +46,8 @@ def _read_advances(path: StrPath, number: int) -> dict[int, float]:
         raise ValueError(
             f"フォントとして読めない: {os.fspath(path)}({type(error).__name__}: {error})"
         ) from error
-    if cmap is None:
-        raise ValueError(f"Unicode の文字表を持たないフォント: {os.fspath(path)}")
+    if not cmap:
+        raise ValueError(f"Unicode の文字表を持たないか空のフォント: {os.fspath(path)}")
     return advances
 
 

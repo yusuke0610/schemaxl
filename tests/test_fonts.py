@@ -114,6 +114,16 @@ def test_a_damaged_font_is_rejected_with_its_path(tmp_path, damage) -> None:
         FontMetricsMeasurer(tmp_path / "damaged.ttf")
 
 
+def test_a_font_with_an_empty_character_table_is_rejected(tmp_path) -> None:
+    # 1 文字も測れず、すべて近似になる。黙って受け付けると、渡した意味が無いことに気づけない。
+    font = TTFont(_build(tmp_path / "ok.ttf", {"a": 400}))
+    for table in font["cmap"].tables:
+        table.cmap = {}
+    font.save(tmp_path / "empty.ttf")
+    with pytest.raises(ValueError, match=r"empty\.ttf"):
+        FontMetricsMeasurer(tmp_path / "empty.ttf")
+
+
 @pytest.mark.parametrize("size", [0, 3, 20, 200, 300])
 def test_a_truncated_font_is_rejected_with_its_path(tmp_path, size) -> None:
     whole = Path(_build(tmp_path / "ok.ttf", {"a": 400})).read_bytes()
