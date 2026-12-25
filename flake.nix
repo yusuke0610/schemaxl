@@ -17,6 +17,7 @@
           # runtime
           pydantic
           openpyxl
+          fonttools
           # dev
           pytest
           pytest-cov

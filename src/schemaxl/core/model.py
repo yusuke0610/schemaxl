@@ -180,9 +180,11 @@ class Table:
     header_style: HeaderStyle | None = None
     # 表全体(ヘッダと全データ行)に引く格子の線種。未指定なら罫線なし。
     border: BorderStyle | None = None
+    # 表全体のフォント名("游ゴシック" 等)。未指定なら Excel の標準フォント。
+    font: str | None = None
 
     def __post_init__(self) -> None:
-        check_table_style(self.header_style, self.border)
+        check_table_style(self.header_style, self.border, self.font)
         # 型を狭めても mypy を通さない利用者には届かない。黙って無視せず生成時に拒否する。
         if self.break_inside != "avoid_row":
             raise ValueError(

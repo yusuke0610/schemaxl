@@ -452,7 +452,7 @@ def solve(
     `sheet_name` はそのまま plan に載せる(backend が自分で決めないように)。
     """
     # Table は生成後に書き換えられるので、宣言時の検査をここでも通す。
-    check_table_style(table.header_style, table.border)
+    check_table_style(table.header_style, table.border, table.font)
     columns = _columns(table)
     column_widths_pt = resolve_column_widths(table, rows, page, measure=measure)
     row_heights_pt = resolve_row_heights(table, rows, column_widths_pt, measure=measure)
@@ -486,6 +486,7 @@ def solve(
                 col=column.index + 1,
                 value=header.text,
                 font_pt=header.font_pt,
+                font_name=table.font,
                 wrap=header.wrap,
                 bold=header_style.bold,
                 align=header_style.align or column.align,
@@ -521,6 +522,7 @@ def solve(
                     value_kind=value.kind,
                     number_format=value.number_format,
                     font_pt=resolved.font_pt,
+                    font_name=table.font,
                     wrap=resolved.wrap,
                     bold=column.bold,
                     align=column.align,

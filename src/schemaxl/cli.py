@@ -109,7 +109,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     check_parser = commands.add_parser(
-        "check", help="レンダリング前に、宣言だけから紙に収まらない構成を検出する"
+        "check",
+        help="レンダリング前に、宣言だけから紙に収まらない構成を検出する",
+        description="レンダリング前に、宣言だけから紙に収まらない構成を検出する。"
+        "文字幅は既定の近似で測る。render に measure= を渡す帳票は、"
+        "Python から check(..., measure=...) で検証する。",
     )
     check_parser.add_argument("target", help="検証する Report(例: myapp.reports:AllergyReport)")
     check_parser.add_argument(

@@ -38,6 +38,8 @@ class CellPlacement:
     background: str | None = None
     # セルの四辺に引く線種。None なら引かない。
     border: BorderStyle | None = None
+    # フォント名。None なら出力先の標準フォント。
+    font_name: str | None = None
 
 
 @dataclass(frozen=True)
