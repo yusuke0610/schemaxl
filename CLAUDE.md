@@ -84,6 +84,7 @@ Pydantic モデル(単一の真実)
 | セル値 | `core/values.py` | 値 → `CellValue`(plan に載せる JSON 安全な値・種別・`number_format`・幅計測用の表示文字列) |
 | 計画 | `core/plan.py` | `PlacementPlan`(`CellPlacement` / `PageBreak`) |
 | 計測器 | `fonts.py` | `FontMetricsMeasurer`(fontTools。ファイルを読むので core に置かない) |
+| テスト用の部品 | `testing/` | 利用者にも公開する `extreme_rows`(極端な値の行)と、pytest の fixture `plan_snapshot`。pytest を import するのは `pytest_plugin.py` だけ |
 | backend | `backends/base.py` | `Backend` プロトコル(`write(plan, path)`。openpyxl 非依存) |
 | backend | `backends/openpyxl_backend.py` | `write_xlsx(plan, path)` / `OpenpyxlBackend` |
 | backend | `backends/pdf_backend.py` | `PdfBackend(*fonts)`(reportlab は extra なので関数の中で import する) |
