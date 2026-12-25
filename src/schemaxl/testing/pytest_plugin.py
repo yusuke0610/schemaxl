@@ -22,6 +22,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    # 並列に動くプロセスどうしでは、同じファイルを使うテストがあっても気づけず、片方が消える。
+    parallel = config.getoption("numprocesses", None) or config.getoption("tx", None)
+    if parallel and config.getoption("--update-snapshots"):
+        raise pytest.UsageError(
+            "--update-snapshots は pytest-xdist の並列実行では使えない。-n 0 を付けて実行する"
+        )
+
+
 @pytest.fixture
 def plan_snapshot(request: pytest.FixtureRequest) -> PlanSnapshot:
     """配置計画を、テストの隣の `snapshots/<モジュール名>/<テスト名>.json` と突き合わせる関数。"""

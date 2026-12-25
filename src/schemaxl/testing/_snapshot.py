@@ -6,10 +6,14 @@ import json
 import re
 from dataclasses import MISSING, fields, is_dataclass
 from difflib import unified_diff
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from schemaxl.core.plan import PlacementPlan
+
+# ファイル名の上限は多くの環境で 255 バイト。拡張子とハッシュの分も空けておく。
+_MAX_STEM_BYTES = 200
 
 
 def _plain(value: Any) -> Any:
@@ -76,6 +80,16 @@ def assert_matches(path: Path, plan: PlacementPlan, *, update: bool) -> None:
         raise AssertionError(f"配置計画が {path.name} と違う。{how}\n{diff}")
 
 
+def _file_stem(name: str) -> str:
+    """`name` をファイル名に使える形にする。長すぎるときは縮め、元の名前のハッシュで区別する。"""
+    stem = re.sub(r"[^\w.-]+", "_", name).strip("_")
+    encoded = stem.encode()
+    if len(encoded) <= _MAX_STEM_BYTES:
+        return stem
+    digest = sha256(name.encode()).hexdigest()[:12]
+    return f"{encoded[:_MAX_STEM_BYTES].decode(errors='ignore')}-{digest}"
+
+
 class PlanSnapshot:
     """`plan_snapshot` fixture の本体。`plan_snapshot(plan)` と呼ぶ。
 
@@ -100,8 +114,7 @@ class PlanSnapshot:
 
     def __call__(self, plan: PlacementPlan, name: str | None = None) -> None:
         __tracebackhide__ = True  # 失敗の表示を、呼び出したテストの行で止める
-        stem = re.sub(r"[^\w.-]+", "_", self._default_name if name is None else name).strip("_")
-        path = self._directory / f"{stem}.json"
+        path = self._directory / f"{_file_stem(self._default_name if name is None else name)}.json"
         # 同じファイルを 2 か所で使うと、書き換えのときに片方が黙って消える。大文字と小文字を
         # 区別しないファイルシステムもあるので、そろえて比べる。
         key = str(path).casefold()
@@ -111,5 +124,5 @@ class PlanSnapshot:
                 f"スナップショット {path.name} は {owner} で使用済み。"
                 'plan_snapshot(plan, "名前") のように、別の名前を付ける'
             )
-        self._used.add(key)
         assert_matches(path, plan, update=self._update)
+        self._used.add(key)
