@@ -57,6 +57,25 @@ jobs:
       - name: schemaxl check (examples)
         run: schemaxl check examples.allergy_report:AllergyReport
 
+  # 上のジョブは最新の依存で回る。pyproject.toml に書いた下限でも動くことを確かめる。
+  minimum:
+    name: test (minimum dependencies)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+
+      - name: Install the lowest declared versions
+        run: |
+          pip install uv
+          uv pip install --system --resolution lowest-direct -e ".[dev]"
+
+      - name: Pytest
+        run: pytest
+
   package:
     name: build & twine check
     runs-on: ubuntu-latest

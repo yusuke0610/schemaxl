@@ -45,6 +45,8 @@
 
 ### Changed
 
+- 対応する Pydantic の下限を 2.0 から 2.1 に上げた。2.0.0〜2.0.2 は `max_length` を文字数ではなくバイト数で数え、
+  `max_length=5` に「山田」を渡しただけで検証エラーになる
 - `PlacementPlan.column_widths` を Excel の列幅単位から pt に変えた。plan の長さはすべて pt になり、Excel の単位へは
   openpyxl バックエンドが変換する。書き出される xlsx は変わらない。plan を直接読み書きしているコードと、自作の
   `Backend` は、列幅を pt として扱うように直す必要がある(#17)

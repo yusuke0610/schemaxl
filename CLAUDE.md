@@ -32,7 +32,8 @@ mypy                         # 型チェック(strict。packages=["schemaxl"] �
 
 CI(`.github/workflows/ci.yml`)は Python 3.10 / 3.11 / 3.12 / 3.13 で
 `ruff check` → `ruff format --check` → `mypy` → `pytest --cov` → 層ごとのカバレッジ閾値
-(core 95% / backends 85%)の順に回し、別ジョブで sdist / wheel のビルドと `twine check` を行う。
+(core 95% / backends 85%)の順に回し、別ジョブで sdist / wheel のビルドと `twine check`、
+`pyproject.toml` に書いた依存の下限の版でのテストを行う。
 `mypy` は `strict = true`、`ruff` は `line-length = 100`。これらを緑にすることがマージ条件。
 ruff / mypy はマイナーまで固定している(更新は Dependabot の PR 経由)。
 
