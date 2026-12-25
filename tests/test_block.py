@@ -300,6 +300,18 @@ def test_the_total_label_needs_a_place() -> None:
         _report(Table(total_label="計"), NoTotal).plan([])
 
 
+def test_a_total_label_that_does_not_fit_warns() -> None:
+    class Narrow(BaseModel):
+        ok: Annotated[str, Layout(header="可", width=Fill(min=mm(5)))]
+        name: Annotated[str, Layout(header="名")]
+        n: Annotated[int, Layout(header="数", total="sum")]
+
+    rows = [{"ok": "", "name": "あ" * 38, "n": 1}]
+    assert _report(Table(total_label="計"), Narrow).plan(rows).warnings == []
+    [warning] = _report(Table(total_label="とても長い合計の見出し"), Narrow).plan(rows).warnings
+    assert (warning.kind, warning.row, warning.col) == ("overflow", 3, 1)
+
+
 # --- 宣言と入力の検査 -----------------------------------------------------
 
 

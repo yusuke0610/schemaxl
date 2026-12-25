@@ -135,6 +135,10 @@ def test_a_report_that_passes_the_check_fits_with_extreme_values(
         # check が合格なら、render(strict=True) を止める警告は出ない。
         assert [warning for warning in plan.warnings if is_error(warning)] == []
         _assert_fits(plan)
+        for cell in plan.cells:
+            if not cell.wrap and cell.col_span == 1 and isinstance(cell.value, str):
+                width_pt = column_to_content_width(plan.column_widths[cell.col])
+                assert default_measure(cell.value, cell.font_pt) <= width_pt + 0.01
     assert passed > 0
 
 

@@ -43,6 +43,22 @@ def test_a_report_that_always_fits_has_no_findings() -> None:
     assert check(Ok) == []
 
 
+def test_a_fill_column_without_overflow_is_an_error_when_max_length_does_not_fit() -> None:
+    def findings(max_length: int):
+        class Row(BaseModel):
+            note: Annotated[str, Field(max_length=max_length), Layout(header="備考", width=Fill)]
+
+        class Plain(Report[Row]):
+            page = PAGE
+            body = Table()
+
+        return check(Plain)
+
+    assert findings(40) == []
+    [finding] = findings(50)  # 印字幅 180mm に入る全角は 46 文字
+    assert (finding.kind, finding.field_name, finding.col) == ("overflow", "note", 1)
+
+
 def test_shrink_that_cannot_fit_max_length_is_an_error() -> None:
     # 全角 30 文字は min_pt=8 まで縮めても 20mm に収まらない(データ不要で確定する)。
     class Row(BaseModel):
