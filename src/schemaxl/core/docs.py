@@ -336,7 +336,14 @@ def _rows_per_page(
 
     表の前にブロックがあれば 1 ページ目は少なくなるので、2 ページ目以降の行数を見積もる。
     """
-    from schemaxl.core.solver import resolve_page_breaks, solve
+    from schemaxl.core.solver import (
+        key_value_labels,
+        resolve_column_widths,
+        resolve_header_height,
+        resolve_page_breaks,
+    )
+
+    measure = measure if measure is not None else default_measure
 
     table = body.table
 
@@ -352,8 +359,11 @@ def _rows_per_page(
     row_pt = DEFAULT_FONT_PT * table.line_height
     try:
         # 行が無ければ Auto の列が見出しぶんの幅で済むので、見出しは最も低くなる。
-        empty = solve(page, table, [], measure=measure if measure is not None else default_measure)
-        most = count(row_pt, empty.row_heights[1], int(page.printable_size_pt()[1] / row_pt) + 1)
+        widths = resolve_column_widths(
+            table, [], page, measure=measure, labels=key_value_labels(body)
+        )
+        header_pt = resolve_header_height(table, widths, measure=measure)
+        most = count(row_pt, header_pt, int(page.printable_size_pt()[1] / row_pt) + 1)
     except LayoutError:
         return None
     shown = f"最大 {most} 行(どの行も 1 行に収まる場合)"

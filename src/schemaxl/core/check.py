@@ -336,6 +336,8 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
             labels=key_value_labels(body),
         )
         for column in columns:
+            if column.total is not None:  # 数値の列。数値でなければ、検出済み
+                continue
             width_pt = usable_width_pt(widths[column.index])
             candidates[column.field_name] += _wrapped_texts(model, column, width_pt, measure)
         rows = _rows(candidates)
@@ -346,7 +348,7 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
 
         records = _rows(item_candidates)
         plans = [solve(report.page, body, rows, info=records[0], measure=measure)]
-        if block is not None:
+        if block is not None and items:
             block_widths = BlockWidths.of(widths, report.page)
             # 折り返すほど長い値は、使える幅をすべて使う。
             value_width_pt = usable_width_pt(*block_widths.span(1, math.inf))

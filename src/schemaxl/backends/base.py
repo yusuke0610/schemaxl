@@ -18,6 +18,10 @@ StrPath = str | os.PathLike[str]
 
 
 class Backend(Protocol):
-    """`PlacementPlan` を `path` へ書き出すバックエンド。"""
+    """`PlacementPlan` を `path` へ書き出すバックエンド。
+
+    各ページで繰り返すのは `plan.header_first_row` から `plan.header_rows` 行。表の前に
+    ブロックがあると 1 行目からではないので、1 行目と決め打ちしない。
+    """
 
     def write(self, plan: PlacementPlan, path: StrPath) -> None: ...

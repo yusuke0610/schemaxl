@@ -644,7 +644,7 @@ class BlockWidths:
     def of(cls, column_widths: dict[int, float], page: Page) -> BlockWidths:
         columns = tuple(width for _, width in sorted(column_widths.items()))
         spare_pt = page.printable_size_pt()[0] - sum(columns)
-        return cls(columns, spare_pt if spare_pt >= MIN_COLUMN_WIDTH_PT else 0.0)
+        return cls(columns, spare_pt if spare_pt > _TOLERANCE_PT else 0.0)
 
     def span(self, first: int, needed_pt: float) -> tuple[float, ...]:
         """幅 `needed_pt` の文字を `first` 列目(0 始まり)から書くのに使う列の幅。
@@ -653,10 +653,10 @@ class BlockWidths:
         空きがあるのに折り返したり見切れたりするのを防ぐ。
         """
         columns = self.columns[first:]
+        if not columns and column_to_content_width(self.spare_pt) <= 0.0:
+            raise LayoutError("KeyValue の値を書く列が無い(2 列以上の表が要る)")
         if self.spare_pt and (not columns or needed_pt > usable_width_pt(*columns)):
             return (*columns, self.spare_pt)
-        if not columns:
-            raise LayoutError("KeyValue の値を書く列が無い(2 列以上の表が要る)")
         return columns
 
 
@@ -710,7 +710,9 @@ def _key_value_rows(
             measure,
         )
         value = _cell_value(column, info, sheet_row)
-        columns = widths.span(1, measure(value.display, DEFAULT_FONT_PT))
+        # 折り返す値は、最も長い 1 行が入れば足りる。
+        lines = paragraphs(value.display) if isinstance(column.overflow, Wrap) else [value.display]
+        columns = widths.span(1, max(measure(line, DEFAULT_FONT_PT) for line in lines))
         resolved = _resolved_cell(column, value, sheet_row, usable_width_pt(*columns), measure)
         placed.append(
             _SheetRow(
@@ -782,6 +784,30 @@ def resolve_key_value_heights(
     return [placed.height_pt for placed in rows]
 
 
+def resolve_header_height(
+    table: Table,
+    column_widths: dict[int, float],
+    *,
+    header_row: int = 1,
+    measure: TextMeasurer = default_measure,
+) -> float:
+    """ヘッダ行の高さ pt。`column_widths` は `resolve_column_widths` の結果。"""
+    headers = _resolve_headers(_columns(table), column_widths, header_row, measure)
+    return _header_height_pt(table.line_height, headers)
+
+
+def _resolve_headers(
+    columns: list[Column], column_widths: dict[int, float], header_row: int, measure: TextMeasurer
+) -> list[_ResolvedCell]:
+    """ヘッダを、データ行と同じ経路で列幅に収める。"""
+    return [
+        _resolve_text(
+            column, column.header, header_row, usable_width_pt(column_widths[column.index]), measure
+        )
+        for column in columns
+    ]
+
+
 def key_value_labels(body: Body) -> list[str]:
     """1 列目に書く `KeyValue` の項目名。1 列目の幅を決めるのに使う。"""
     block = body.key_value
@@ -830,12 +856,9 @@ def solve(
     for sheet_row, placed in enumerate(before, start=1):
         _check_row_height(placed.height_pt, f"シートの {sheet_row} 行目")
 
-    # ヘッダもデータ行と同じ経路で列幅に収める。改ページはヘッダの実高に依存する
-    # (repeat_header で毎ページ差し引くため)ので、先に解決しておく。
-    headers = [
-        _resolve_text(column, column.header, header_row, usable_width_pt(width), measure)
-        for column, width in zip(columns, widths)
-    ]
+    # 改ページはヘッダの実高に依存する(repeat_header で毎ページ差し引くため)ので、
+    # 先に解決しておく。
+    headers = _resolve_headers(columns, column_widths_pt, header_row, measure)
     header_height_pt = _header_height_pt(table.line_height, headers)
 
     # ヘッダより下の行。データ行、合計行、表の後のブロックの順。

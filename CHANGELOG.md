@@ -13,6 +13,8 @@
 - 表の前後のブロック: `Report.body` に `Text` / `KeyValue` / `Spacer` と `Table` を並べると、上から順に積む。
   `KeyValue` の値は `render(..., info={...})` で渡す(#16)
 - 合計行: `Layout(total="sum")` と `Table(total_label=...)`(#16)
+- `PlacementPlan.header_first_row`: 各ページで繰り返す行の始まり。自作の `Backend` は、1 行目からと決め打ちせず
+  この値から `header_rows` 行を繰り返す必要がある(#16)
 - `schemaxl docs`(CLI)と `schemaxl.docs`: 宣言から帳票の仕様書(Markdown)を作る(#19)
 - `Page`: 用紙(`A3` / `A4` / `B5` / `Letter`)、辺ごとの余白(`Margin`)、ヘッダ / フッタとページ番号の指定。
   `A4(orientation=..., margin=...)` もそのまま使える(#11)

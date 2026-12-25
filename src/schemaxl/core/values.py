@@ -26,7 +26,7 @@ import string
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_UP, Context, Decimal
+from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_UP, Context, Decimal, Inexact
 from typing import Any, Literal
 
 # plan に載せる値の型。いずれも JSON がそのまま表せる。
@@ -267,6 +267,10 @@ def parse_template(text: str, fields: Mapping[str, str]) -> list[tuple[str, str 
     return parsed
 
 
+# 合計を計算する桁数の上限。Excel の数値の範囲(E-308〜E+307)なら 1000 桁で足りる。
+_TOTAL_MAX_DIGITS = 10_000
+
+
 def total_of(values: Sequence[Any], field_name: str) -> int | float | Decimal:
     """列の値の合計。None は数えず、1 つも無ければ 0。
 
@@ -277,12 +281,18 @@ def total_of(values: Sequence[Any], field_name: str) -> int | float | Decimal:
         raise ValueError(f"{field_name}: total は数値の列だけに指定できる")
     if all(isinstance(number, int) for number in numbers):
         return sum(numbers)
-    # Excel の数値の範囲(E-308〜E+307)を足しても桁が落ちない精度。
-    context = Context(prec=1000, Emax=MAX_EMAX, Emin=MIN_EMIN)
+    # 桁を落とさずに足す。桁数の上限を超える組み合わせは、誤った合計を書かずに止める。
+    context = Context(prec=_TOTAL_MAX_DIGITS, Emax=MAX_EMAX, Emin=MIN_EMIN, traps=[Inexact])
     total = Decimal(0)
-    for number in numbers:
-        total = context.add(total, _to_decimal(number))
-    return total if any(isinstance(n, Decimal) for n in numbers) else float(total)
+    try:
+        for number in numbers:
+            total = context.add(total, _to_decimal(number))
+    except Inexact as error:
+        raise ValueError(f"{field_name}: 桁の差が大きすぎて、合計を正確に計算できない") from error
+    if any(isinstance(n, Decimal) for n in numbers):
+        return total
+    # float の範囲を超えた合計は、無限大にせず 10 進で返す(末尾の 0 を並べず 1.8E+308 の形で)。
+    return total.normalize(context) if math.isinf(float(total)) else float(total)
 
 
 def _text_cell(text: str, field_name: str) -> CellValue:

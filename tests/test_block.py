@@ -31,6 +31,7 @@ from schemaxl.core.errors import LayoutError
 from schemaxl.core.model import parse_body
 from schemaxl.core.solver import resolve_page_breaks
 from schemaxl.core.units import PT_PER_COLUMN_WIDTH_UNIT
+from schemaxl.core.values import total_of
 
 LINE_PT = 15.0  # 既定のフォント(11pt)の 1 行
 
@@ -508,3 +509,93 @@ def test_docs_count_the_rows_of_the_pages_after_the_first(repeat_header) -> None
     first, second = report.plan([{"a": "あ"}] * 200).page_breaks[:2]
     rows = second.before_row - first.before_row
     assert f"- 1 ページの行数(2 ページ目以降): 最大 {rows} 行" in docs(report)
+
+
+def _narrow(width_pt: float) -> type[BaseModel]:
+    """印字幅から `width_pt` だけ狭い 1 列の表。"""
+    width = A4(margin=mm(15)).printable_size_pt()[0] - width_pt
+
+    class Narrow(BaseModel):
+        a: Annotated[int, Layout(header="a", width=Auto(min=pt(width)))]
+
+    return Narrow
+
+
+class Memo(BaseModel):
+    memo: Annotated[str, Field(max_length=3), Layout(header="x", align="right")]
+
+
+def test_a_small_room_beside_the_table_is_used_when_the_value_fits() -> None:
+    plan = _report([KeyValue(Memo), Table()], _narrow(11)).plan([], info={"memo": "x"})
+    assert _values(plan)[1, 2] == "x"
+    assert plan.warnings == []
+    with pytest.raises(LayoutError, match="2 列以上"):  # 余白だけで埋まる空き
+        _report([KeyValue(Memo), Table()], _narrow(2)).plan([], info={"memo": "x"})
+
+
+def test_a_wrapped_value_is_measured_line_by_line() -> None:
+    class Two(BaseModel):
+        a: Annotated[int, Layout(header="a")]
+        b: Annotated[int, Layout(header="b")]
+
+    report = _report([KeyValue(Memo), Table()], Two)
+    for memo in ("x", "x\nx"):
+        plan = report.plan([], info={"memo": memo})
+        # どの行も 2 列目に入るので、表の右には広げない。
+        assert {cell.col_span for cell in plan.cells} == {1}
+        assert plan.print_area is not None
+        assert plan.print_area.last_col == 2
+
+
+def test_check_reports_a_total_on_a_wrapped_text_column() -> None:
+    class Wrong(BaseModel):
+        a: Annotated[str, Field(max_length=5), Layout(header="a", total="sum", overflow=Wrap())]
+
+    assert "layout_error" in {finding.kind for finding in check(_report(Table(), Wrong))}
+
+
+def test_check_accepts_a_key_value_without_items() -> None:
+    class Empty(BaseModel):
+        pass
+
+    class Full(BaseModel):
+        a: Annotated[int, Layout(header="a", width=Fill)]
+
+    report = _report([KeyValue(Empty), Table()], Full)
+    assert report.plan([], info={}).warnings == []
+    assert check(report) == []
+
+
+def test_docs_count_rows_with_the_header_height_of_the_report() -> None:
+    class Labels(BaseModel):
+        x: Annotated[str, Field(max_length=3), Layout(header="長" * 25)]
+
+    class Item(BaseModel):
+        a: Annotated[int, Layout(header="a")]
+        b: Annotated[
+            str, Field(max_length=2), Layout(header="見" * 20, width=Fill, overflow=Wrap())
+        ]
+
+    report = _report([KeyValue(Labels), Table(repeat_header=True)], Item)
+    plan = report.plan([{"a": 1, "b": "x"}] * 150, info={"x": "x"})
+    assert plan.row_heights[2] == pytest.approx(
+        2 * LINE_PT
+    )  # 項目名が 1 列目を広げ、見出しが折れる
+    second, third = (page_break.before_row for page_break in plan.page_breaks[:2])
+    assert f"最大 {third - second} 行" in docs(report)
+
+
+def test_totals_keep_every_digit() -> None:
+    huge = Decimal("1e1000")
+    assert total_of([huge, Decimal(1), -huge], "a") == 1
+    assert total_of([9e307, 9e307], "a") == Decimal("1.8e308")  # 無限大にしない
+    with pytest.raises(ValueError, match="a: 桁の差が大きすぎて"):
+        total_of([Decimal("1e20000"), Decimal(1)], "a")
+
+
+def test_a_total_beyond_the_float_range_is_written_as_text() -> None:
+    class Big(BaseModel):
+        a: Annotated[float, Layout(header="a", total="sum")]
+
+    plan = _report(Table(), Big).plan([{"a": 9e307}] * 2)
+    assert plan.cells[-1].value == "1.8E+308"
