@@ -98,11 +98,22 @@ def default_measure(text: str, font_pt: float) -> float:
 # --- 折り返し ------------------------------------------------------------
 
 
+def _split_cluster(cluster: str) -> list[str]:
+    """書記素クラスタを、結合文字を直前の文字に付けたまま、できるだけ細かく分ける。"""
+    pieces: list[str] = []
+    for ch in cluster:
+        if pieces and unicodedata.category(ch) in ("Mn", "Me", "Mc"):
+            pieces[-1] += ch
+        else:
+            pieces.append(ch)
+    return pieces
+
+
 def _force_break(word: str, width_pt: float, font_pt: float, measure: TextMeasurer) -> list[str]:
     """単語境界のない長大語を、各断片が width 以下になるよう文字単位で割る。
 
     「か + 濁点」のように分かれた文字の途中では割らない。ただし、絵文字の連結のように、
-    まとまりだけで width を超えるものは 1 文字ずつに分ける。1 文字だけで width を超える
+    まとまりだけで width を超えるものは分ける。1 文字だけで width を超える
     場合でも、その 1 文字を 1 断片として確定させ(無限ループを避ける)、文字は落とさない。
     """
     chunks: list[str] = []
@@ -110,7 +121,9 @@ def _force_break(word: str, width_pt: float, font_pt: float, measure: TextMeasur
     pieces = (
         piece
         for cluster in graphemes(word)
-        for piece in ([cluster] if measure(cluster, font_pt) <= width_pt else cluster)
+        for piece in (
+            [cluster] if measure(cluster, font_pt) <= width_pt else _split_cluster(cluster)
+        )
     )
     for piece in pieces:
         if cur and measure(cur + piece, font_pt) > width_pt:

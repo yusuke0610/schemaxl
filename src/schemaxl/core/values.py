@@ -68,6 +68,9 @@ _GENERAL_FLOAT_DIGITS = 11
 # (17 桁の ID が別の番号になる)。
 _EXCEL_MAX_DIGITS = 15
 
+# 表示書式に書ける小数の桁数の上限。
+_EXCEL_MAX_DECIMALS = 30
+
 # 「標準」表示は整数部が 11 桁を超えると指数表記(4.90123E+12)に切り替わる。
 _GENERAL_MAX_INTEGER_DIGITS = 11
 
@@ -180,7 +183,9 @@ def _plain_format(value: int | Decimal) -> str:
     """指数表記にさせない書式("0" / "0.00")。小数は有効 15 桁に収まる分だけ表示する。"""
     exponent = value.as_tuple().exponent if isinstance(value, Decimal) else 0
     decimals = -exponent if isinstance(exponent, int) else 0
-    decimals = max(0, min(decimals, _EXCEL_MAX_DIGITS - _integer_digits(value)))
+    # 有効桁は、0 でない最初の桁から数える(0.00001234 の先頭の 0 は数えない)。
+    first_digit = Decimal(value).adjusted() + 1
+    decimals = max(0, min(decimals, _EXCEL_MAX_DIGITS - first_digit, _EXCEL_MAX_DECIMALS))
     return "0." + "0" * decimals if decimals else "0"
 
 

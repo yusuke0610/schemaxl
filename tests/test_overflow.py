@@ -153,6 +153,12 @@ def test_wrap_keeps_a_combining_mark_that_the_measurer_gives_a_width() -> None:
     assert result.lines == ("か\u3099", "か\u3099")
 
 
+def test_wrap_keeps_a_combining_mark_even_when_the_base_does_not_fit() -> None:
+    result = fit("か\u3099か\u3099", 10.0, Wrap)
+    assert result.lines == ("か\u3099", "か\u3099")
+    assert result.warnings
+
+
 def test_wrap_splits_a_joined_emoji_wider_than_the_column() -> None:
     family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
     result = fit(family, 17.0, Wrap)
