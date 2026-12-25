@@ -344,3 +344,12 @@ def test_border_surrounds_the_whole_merged_range(tmp_path) -> None:
     assert sheet["A1"].border.left.style == "thin"
     assert sheet["B1"].border.top.style == "thin"
     assert sheet["C1"].border.right.style == "thin"
+
+
+def test_a_font_name_replaces_the_theme_font(tmp_path) -> None:
+    path = tmp_path / "out.xlsx"
+    cells = [CellPlacement(row=1, col=1, value="合計", font_name="游ゴシック")]
+    write_xlsx(PlacementPlan(cells=cells), path)
+    font = load_workbook(path).active["A1"].font
+    # scheme が残っていると、Excel は名前よりテーマのフォントを優先する。
+    assert (font.name, font.scheme, font.size) == ("游ゴシック", None, 11)

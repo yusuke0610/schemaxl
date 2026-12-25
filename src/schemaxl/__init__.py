@@ -20,12 +20,14 @@ from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
 from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.style import HeaderStyle
 from schemaxl.core.units import mm, pt
+from schemaxl.fonts import FontMetricsMeasurer
 
 __all__ = [
     "A4",
     "Auto",
     "Backend",
     "Fill",
+    "FontMetricsMeasurer",
     "HeaderStyle",
     "Layout",
     "PlacementPlan",

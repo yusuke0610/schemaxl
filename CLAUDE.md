@@ -74,6 +74,7 @@ Pydantic モデル(単一の真実)
 | 書式 | `core/style.py` | `HeaderStyle` と、配置・罫線・背景色の指定の検査(出力ライブラリ非依存) |
 | セル値 | `core/values.py` | 値 → `CellValue`(plan に載せる JSON 安全な値・種別・`number_format`・幅計測用の表示文字列) |
 | 計画 | `core/plan.py` | `PlacementPlan`(`CellPlacement` / `PageBreak`) |
+| 計測器 | `fonts.py` | `FontMetricsMeasurer`(fontTools。ファイルを読むので core に置かない) |
 | backend | `backends/base.py` | `Backend` プロトコル(`write(plan, path)`。openpyxl 非依存) |
 | backend | `backends/openpyxl_backend.py` | `write_xlsx(plan, path)` / `OpenpyxlBackend` |
 

@@ -99,12 +99,16 @@ def _keep_as_text(target: Any) -> None:
 
 def _apply_style(target: Any, cell: CellPlacement) -> None:
     """plan の書式をセルへ写す。指定の無い項目には触れない。"""
-    if cell.font_pt is not None or cell.bold:
+    if cell.font_pt is not None or cell.font_name is not None or cell.bold:
         # 新しい Font を作るとフォント名が消えるので、今の設定を写して変える。
         font = copy(target.font)
         font.bold = cell.bold
         if cell.font_pt is not None:
             font.size = cell.font_pt
+        if cell.font_name is not None:
+            font.name = cell.font_name
+            # 標準フォントの属性を残すと、Excel は名前よりテーマのフォントを優先する。
+            font.scheme = font.family = font.charset = None
         target.font = font
     target.alignment = Alignment(horizontal=cell.align, vertical=cell.valign, wrap_text=cell.wrap)
     if cell.background is not None:

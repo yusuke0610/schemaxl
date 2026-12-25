@@ -1,6 +1,6 @@
-"""セルの見た目の宣言(配置・太字・背景色・罫線)。
+"""セルの見た目の宣言(配置・太字・背景色・罫線・フォント名)。
 
-列ごとの指定は `Layout`、表全体の指定(ヘッダの書式・罫線)は `Table` が受け持つ。
+列ごとの指定は `Layout`、表全体の指定(ヘッダの書式・罫線・フォント名)は `Table` が受け持つ。
 ここには両者が共有する値の種類と検査だけを置く。出力ライブラリには依存しない。
 """
 
@@ -11,12 +11,17 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
+from schemaxl.core.values import check_text
+
 HorizontalAlign = Literal["left", "center", "right"]
 VerticalAlign = Literal["top", "center", "bottom"]
 BorderStyle = Literal["hair", "thin", "medium"]
 
 # 縦位置の既定。折り返した列と 1 行の列が並んだとき、読み始めの高さを揃える。
 DEFAULT_VALIGN: VerticalAlign = "top"
+
+# Excel が保持できるフォント名の長さ。
+MAX_FONT_NAME_LENGTH = 31
 
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 
@@ -61,8 +66,14 @@ class HeaderStyle:
             raise ValueError(f"background は '#RRGGBB' で指定する: {self.background!r}")
 
 
-def check_table_style(header_style: Any, border: Any) -> None:
+def check_table_style(header_style: Any, border: Any, font: Any) -> None:
     """表全体の書式の指定を検査する。None は「指定なし」。"""
     if header_style is not None and not isinstance(header_style, HeaderStyle):
         raise TypeError(f"header_style は HeaderStyle で指定する: {header_style!r}")
     _check_choice(border, get_args(BorderStyle), "border")
+    if font is not None:
+        if not isinstance(font, str):
+            raise TypeError(f"font はフォント名の文字列で指定する: {font!r}")
+        if not 1 <= len(font) <= MAX_FONT_NAME_LENGTH:
+            raise ValueError(f"font は 1〜{MAX_FONT_NAME_LENGTH} 文字のフォント名で指定する")
+        check_text(font, "font")

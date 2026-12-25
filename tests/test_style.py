@@ -1,4 +1,4 @@
-"""書式の宣言(配置・太字・背景色・罫線)のテスト。
+"""書式の宣言(配置・太字・背景色・罫線・フォント名)のテスト。
 
 宣言の検査と、solver が書式を plan へ写すところまでを I/O なしで確かめる。
 xlsx への反映は tests/test_openpyxl_backend.py が受け持つ。
@@ -68,6 +68,12 @@ def test_border_surrounds_headers_data_and_empty_cells() -> None:
     assert [cell.border for cell in plan.cells] == ["thin"] * 3
 
 
+def test_font_applies_to_headers_and_data() -> None:
+    plan = solve(PAGE, Table(bind=OrderRow, font="游ゴシック"), ROWS)
+    assert {cell.font_name for cell in plan.cells} == {"游ゴシック"}
+    assert {cell.font_name for cell in solve(PAGE, Table(bind=OrderRow), ROWS).cells} == {None}
+
+
 def test_style_does_not_change_the_layout() -> None:
     plain = solve(PAGE, Table(bind=OrderRow), ROWS)
     styled = solve(
@@ -94,6 +100,9 @@ def test_styled_plan_is_json_serializable() -> None:
         (lambda: HeaderStyle(background="#DDEBF7\n"), "#RRGGBB"),
         (lambda: HeaderStyle(background=0xDDEBF7), "#RRGGBB"),
         (lambda: Table(border="dotted"), "border"),
+        (lambda: Table(font=""), "font"),
+        (lambda: Table(font="あ" * 32), "font"),
+        (lambda: Table(font="游\x0bゴシック"), "font"),
     ],
 )
 def test_unknown_styles_are_rejected_when_declared(declare, message) -> None:
@@ -107,6 +116,7 @@ def test_unknown_styles_are_rejected_when_declared(declare, message) -> None:
         (lambda: HeaderStyle(bold="false"), "bold"),
         (lambda: Layout(header="名", bold=1), "bold"),
         (lambda: Table(header_style={"bold": True}), "header_style"),
+        (lambda: Table(font=11), "font"),
     ],
 )
 def test_styles_of_the_wrong_type_are_rejected_when_declared(declare, message) -> None:
@@ -116,7 +126,11 @@ def test_styles_of_the_wrong_type_are_rejected_when_declared(declare, message) -
 
 @pytest.mark.parametrize(
     ("name", "value", "error"),
-    [("header_style", {"bold": True}, TypeError), ("border", "dotted", ValueError)],
+    [
+        ("header_style", {"bold": True}, TypeError),
+        ("border", "dotted", ValueError),
+        ("font", "", ValueError),
+    ],
 )
 def test_styles_changed_after_construction_are_checked_by_the_solver(name, value, error) -> None:
     table = Table(bind=OrderRow)

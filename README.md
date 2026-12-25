@@ -93,10 +93,28 @@ AllergyReport.render(
 
 - `measure` … 列幅・折り返し・縮小の判定に使う文字幅計測器。未指定なら東アジア文字幅による近似。
   セルの左右の余白は solver が見込むので、計測器は文字の幅だけを返せばよい。
+  実際のフォントの幅で測るには `FontMetricsMeasurer` を渡す(次の節)。
 - `backend` … `write(plan, path) -> None` を持つ任意のオブジェクト(`schemaxl.Backend`)。
   未指定なら openpyxl で xlsx を書く(`schemaxl.backends.openpyxl_backend.OpenpyxlBackend`)。
 - `sheet_name` … solver が plan に載せ、backend は写すだけ。Excel の制約
   (31 文字以内、`[]:*?/\` を含まない)に反すると openpyxl バックエンドが `ValueError`。
+
+### 実フォントの幅で測る(`FontMetricsMeasurer`)
+
+既定の計測器は「全角 1 文字 = 1.0em、半角 1 文字 = 0.5em」の近似で、`i` と `W` を区別しない。
+`W` や `M` が並ぶ列では狭く、`i` や `l` の多い列では広く見積もる。正確に測るにはフォントファイルを渡す
+(`pip install "schemaxl[fonts]"` が必要)。
+
+```python
+measure = FontMetricsMeasurer("fonts/Calibri.ttf", "fonts/YuGothR.ttc")
+AllergyReport.render(rows, "report.xlsx", measure=measure)
+```
+
+- 文字ごとに、先に渡したフォントから順に探す。どのフォントにも無い文字は既定の近似で測る。
+- 複数の書体が入った `.ttc` は `("fonts/msgothic.ttc", 1)` のように番号で書体を選べる(省くと 0 番)。
+- ファイルが無いフォントは `SchemaxlWarning` で知らせて飛ばす。フォントの無い CI でも動くが、
+  列幅はフォントのある環境と変わりうる。
+- 帳票で使うフォントと同じものを渡す。帳票側のフォントは `Table(font="游ゴシック")` で指定する。
 
 ### レンダリング前の静的検証(`schemaxl check`)
 
@@ -201,6 +219,9 @@ class AllergyReport(Report[AllergyRow]):
   - `Table(header_style=HeaderStyle(align=..., valign=..., bold=..., background="#RRGGBB"))` … ヘッダ行の書式。
     `align` / `valign` を省いた列は、その列の `Layout` の指定に従う。
   - `Table(border="thin")` … ヘッダと全データ行に引く格子。`hair` / `thin` / `medium`。
+  - `Table(font="游ゴシック")` … 表全体のフォント名。未指定なら Excel の標準フォント(Calibri)。
+    指定しても列幅の計算は変わらないので、正確に測るには同じフォントを `FontMetricsMeasurer` に渡す。
+    開く側の PC にそのフォントが無いと、Excel が別のフォントで表示する。
   - 太字にしても列幅の計算は変わらない(計測器は太さを区別しない)。英数字の太字は実際には少し広いので、
     幅の余裕が小さい列では注意する。
 - `break_inside="avoid_row"` … 1 行の途中でページを割らない。
@@ -229,6 +250,7 @@ Pydantic モデル(単一の真実)
 | 書式 | `core/style.py` | `HeaderStyle` と、配置・罫線・背景色の指定の検査 |
 | セル値 | `core/values.py` | 値の型の保持と、書式適用後の表示文字列(幅計測の入力) |
 | 配置計画 | `core/plan.py` | 配置計画の中間表現 `PlacementPlan` |
+| 計測器 | `fonts.py` | フォントファイルの幅で測る `FontMetricsMeasurer`(`schemaxl[fonts]`) |
 | バックエンド | `backends/base.py` | `Backend` プロトコル(出力ライブラリ非依存) |
 | バックエンド | `backends/openpyxl_backend.py` | `PlacementPlan` → xlsx 書き出し |
 
@@ -245,6 +267,7 @@ schemaxl/
 ├── src/
 │   └── schemaxl/
 │       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── fonts.py                # 実フォントの幅で測る FontMetricsMeasurer(optional extra)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
 │       │   ├── __init__.py
@@ -273,6 +296,7 @@ schemaxl/
 
 ```bash
 pip install schemaxl
+pip install "schemaxl[fonts]"   # 実フォントの幅で測る場合
 ```
 
 開発版:

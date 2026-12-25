@@ -10,6 +10,8 @@
 
 ### Added
 
+- `FontMetricsMeasurer`: フォントファイルの文字幅で測る計測器(`pip install "schemaxl[fonts]"`)(#13)
+- `Table(font=...)`: 表全体のフォント名の指定(#13)
 - `schemaxl check`(CLI)と `schemaxl.check`: データなしで、宣言だけから紙に収まらない構成を検出する(#14)
 - 書式の宣言: `Layout` の `align` / `valign` / `bold`、`Table` の `header_style`(`HeaderStyle`)と `border`(#10)
 - overflow 戦略 `Truncate`: 収まる位置で切り詰めて省略記号を付す(#15)

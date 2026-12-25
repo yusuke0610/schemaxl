@@ -30,12 +30,15 @@ dependencies = [
 schemaxl = "schemaxl.cli:main"
 
 [project.optional-dependencies]
+# 実フォントの文字幅で測る FontMetricsMeasurer 用。
+fonts = ["fonttools>=4.40"]
 # lint / 型検査ツールはマイナーまで固定する。新しいルールが入るたびにコード変更なしで
 # CI が落ちるのを防ぐため(ruff 0.16 の RUF022 で実際に起きた)。更新は Dependabot の
 # PR で行い、その PR 上で CI を通してから取り込む。
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
+    "fonttools>=4.40",
     "ruff==0.17.*",
     "mypy==2.5.*",
 ]
@@ -81,8 +84,8 @@ extend-exclude = ["*.md"]
 packages = ["schemaxl"]
 strict = true
 
-# openpyxl は型スタブを同梱しない。backend 層のみで使うため、この依存に限って
-# missing imports を無視する(他は strict のまま)。
+# openpyxl と fontTools は型スタブを同梱しない。それぞれ backend 層と fonts.py だけで使うため、
+# この 2 つに限って missing imports を無視する(他は strict のまま)。
 [[tool.mypy.overrides]]
-module = ["openpyxl.*"]
+module = ["openpyxl.*", "fontTools.*"]
 ignore_missing_imports = true
