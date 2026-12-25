@@ -103,7 +103,8 @@ class PlacementPlan:
     page_breaks: list[PageBreak] = field(default_factory=list)
     column_widths: dict[int, float] = field(default_factory=dict)
     row_heights: dict[int, float] = field(default_factory=dict)
-    # 各ページ先頭で繰り返す先頭行数(repeat_header)。印刷タイトル行に対応。
+    # 各ページ先頭で繰り返す行数(repeat_header)。始まりの行は `header_first_row`。
+    # 印刷タイトル行に対応し、この行より後のページで繰り返される。
     header_rows: int = 0
     # 用紙・向き・余白。None なら backend はページ設定に触れない。
     page: PageSetup | None = None
@@ -113,3 +114,5 @@ class PlacementPlan:
     warnings: list[LayoutWarning] = field(default_factory=list)
     # シート名。None なら backend の既定に任せる。
     sheet_name: str | None = None
+    # 繰り返す行の始まり。表の前にブロックがあると 1 行目ではない。
+    header_first_row: int = 1

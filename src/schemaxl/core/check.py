@@ -17,6 +17,7 @@ I/O を持たない純粋関数。CLI(`schemaxl.cli`)はこれを呼んで表示
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -35,9 +36,15 @@ from schemaxl.core.errors import (
     LayoutWarning,
 )
 from schemaxl.core.fields import field_annotation, field_info
-from schemaxl.core.model import Column, Report, cell_value, columns_of
+from schemaxl.core.model import (
+    Column,
+    Report,
+    cell_value,
+    columns_of,
+    key_value_columns,
+    total_value,
+)
 from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, Wrap, default_measure, fit
-from schemaxl.core.plan import PlacementPlan
 
 # 静的検証が CI を落とすべき問題とみなす種別。
 ERROR_KINDS = frozenset({WARNING_LAYOUT_ERROR, WARNING_OVERFLOW})
@@ -231,6 +238,8 @@ def _worst_case_values(
             candidates = [c.value if isinstance(c, Enum) else c for c in candidates]
         for candidate in candidates:
             _display(column, candidate)
+        if column.total is not None:  # 数値でない列の合計は求められない
+            total_value(column, [{column.field_name: candidate} for candidate in candidates])
     except ValueError as error:
         # 日付列に数値書式を付けた等。その値が来れば必ず render が失敗する宣言。
         return [], _column_finding(column, WARNING_LAYOUT_ERROR, str(error))
@@ -282,8 +291,8 @@ class WorstCase(NamedTuple):
     """`check` の結果と、その元になった最悪ケース。"""
 
     findings: list[LayoutWarning]
-    # 最悪ケースの行を並べた配置計画。解けなければ None。
-    plan: PlacementPlan | None
+    # 最悪ケースでのヘッダの高さと、いちばん高いデータ行の高さ(pt)。解けなければ None。
+    heights: tuple[float, float] | None
     # すべての列の最悪ケースを作れたか。警告を出さない数値の列も、作れない列に数える。
     complete: bool
 
@@ -291,33 +300,77 @@ class WorstCase(NamedTuple):
 def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> WorstCase:
     """最悪ケースの行を作り、solver に通す。"""
     # solver は model に依存するので、循環 import 回避で遅延 import する。
-    from schemaxl.core.solver import resolve_column_widths, solve, usable_width_pt
+    from schemaxl.core.solver import (
+        BlockWidths,
+        key_value_labels,
+        resolve_column_widths,
+        resolve_key_value_heights,
+        resolve_row_heights,
+        solve,
+        usable_width_pt,
+    )
 
     measure = measure if measure is not None else default_measure
+    body = report._bound_body()
     model = report._row_model()
-    table = report.body if report.body.bind is not None else replace(report.body, bind=model)
     columns = columns_of(model)
-
-    findings = _missing_layouts(model, columns)
-    candidates: dict[str, list[Any]] = {}
-    for column in columns:
-        values, finding = _worst_case_values(column, model, measure)
-        if finding is not None:
-            findings.append(finding)
-        candidates[column.field_name] = values
-    complete = all(candidates.values())
+    candidates, findings = _candidates(model, columns, measure)
+    block = body.key_value
+    items = key_value_columns(block) if block is not None else []
+    item_candidates: dict[str, list[Any]] = {}
+    if block is not None:
+        item_candidates, item_findings = _candidates(block.bind, items, measure)
+        findings += item_findings
+    # 合計はデータの件数しだいで桁が増えるので、合計のある列も最悪ケースが分からない。
+    complete = all([*candidates.values(), *item_candidates.values()]) and not any(
+        column.total for column in columns
+    )
 
     try:
         # 折り返しの行数が最大になる文字列は列幅しだいなので、先に列幅を決めてから作る。
-        widths = resolve_column_widths(table, _rows(candidates), report.page, measure=measure)
+        widths = resolve_column_widths(
+            body.table,
+            _rows(candidates),
+            report.page,
+            measure=measure,
+            labels=key_value_labels(body),
+        )
         for column in columns:
-            # 自由に文字を選べる str 列だけ。Literal / Enum は取りうる値が決まっている。
-            free = _free_text(model, column, measure)
-            if free is not None:
-                texts = _most_lines(column, free, usable_width_pt(widths[column.index]), measure)
-                accepted = [value for value in map(free.accept, texts) if value is not None]
-                candidates[column.field_name].extend(accepted)
-        plan = solve(report.page, table, _rows(candidates), measure=measure)
+            if column.total is not None:  # 数値の列。数値でなければ、検出済み
+                continue
+            width_pt = usable_width_pt(widths[column.index])
+            candidates[column.field_name] += _wrapped_texts(model, column, width_pt, measure)
+        rows = _rows(candidates)
+        row_heights = resolve_row_heights(body.table, rows, widths, measure=measure)
+        if body.before:
+            # 表の前のブロックと同じページに入るかは、最初のデータ行の高さで決まる。
+            rows.insert(0, rows.pop(max(row_heights, key=row_heights.__getitem__)))
+
+        records = _rows(item_candidates)
+        plans = [solve(report.page, body, rows, info=records[0], measure=measure)]
+        if block is not None and items:
+            block_widths = BlockWidths.of(widths, report.page)
+            # 折り返すほど長い値は、使える幅をすべて使う。
+            value_width_pt = usable_width_pt(*block_widths.span(1, math.inf))
+            for item in items:
+                texts = _wrapped_texts(block.bind, item, value_width_pt, measure)
+                item_candidates[item.field_name] += texts
+            # `KeyValue` に書けるのは 1 件だけなので、候補を 1 件ずつ解いて警告を集め、
+            # 最後に、最も高くなる値を項目ごとに選んだ 1 件を解く。
+            records = _rows(item_candidates)
+            heights = [
+                resolve_key_value_heights(block, record, block_widths, body.table, measure=measure)
+                for record in records
+            ]
+            tallest = {}
+            for n, item in enumerate(items):
+                of_item = [record[n] for record in heights]
+                highest = of_item.index(max(of_item))
+                tallest[item.field_name] = records[highest][item.field_name]
+            plans += [
+                solve(report.page, body, rows, info=record, measure=measure)
+                for record in (*records[1:], tallest)
+            ]
     except LayoutError as error:
         # 合成した行の番号はデータの行番号と紛らわしいので、文面に出さない。
         reason = str(error).replace(f"行 {error.row} の", "折り返した行の", 1)
@@ -330,7 +383,38 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
         )
         return WorstCase(findings, None, complete)
 
-    return WorstCase(findings + _summarize(plan.warnings), plan, complete)
+    header_row = plans[0].header_first_row
+    warnings = [warning for plan in plans for warning in plan.warnings]
+    return WorstCase(
+        findings + _summarize(warnings, header_row),
+        (plans[0].row_heights[header_row], max(row_heights.values())),
+        complete,
+    )
+
+
+def _candidates(
+    model: type[Any], columns: list[Column], measure: TextMeasurer
+) -> tuple[dict[str, list[Any]], list[LayoutWarning]]:
+    """列ごとの最悪ケースの候補と、検証できない列などの検出結果を返す。"""
+    findings = _missing_layouts(model, columns)
+    candidates: dict[str, list[Any]] = {}
+    for column in columns:
+        candidates[column.field_name], finding = _worst_case_values(column, model, measure)
+        if finding is not None:
+            findings.append(finding)
+    return candidates, findings
+
+
+def _wrapped_texts(
+    model: type[Any], column: Column, width_pt: float, measure: TextMeasurer
+) -> list[Any]:
+    """折り返しの行数が最大になる文字列の候補(行モデルの検証・変換を通した後の値)。"""
+    # 自由に文字を選べる str 列だけ。Literal / Enum は取りうる値が決まっている。
+    free = _free_text(model, column, measure)
+    if free is None:
+        return []
+    accepted = map(free.accept, _most_lines(column, free, width_pt, measure))
+    return [value for value in accepted if value is not None]
 
 
 def _rows(candidates: dict[str, list[Any]]) -> list[dict[str, Any]]:
@@ -342,15 +426,15 @@ def _rows(candidates: dict[str, list[Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def _summarize(warnings: list[LayoutWarning]) -> list[LayoutWarning]:
+def _summarize(warnings: list[LayoutWarning], header_row: int) -> list[LayoutWarning]:
     """候補ごとの警告を、列と種別ごとに超過量が最大の 1 件へまとめる。
 
-    合成した行はデータではないので行番号は落とす(ヘッダ行の警告は行 1 を残す)。
+    合成した行はデータではないので行番号は落とす(ヘッダ行までの行番号は変わらないので残す)。
     """
-    worst: dict[tuple[str, int | None, int | None], LayoutWarning] = {}
+    worst: dict[tuple[str, str | None, int | None, int | None], LayoutWarning] = {}
     for warning in warnings:
-        row = warning.row if warning.row == 1 else None
-        key = (warning.kind, warning.col, row)
+        row = warning.row if warning.row is not None and warning.row <= header_row else None
+        key = (warning.kind, warning.field_name, warning.col, row)
         known = worst.get(key)
         if known is None or (warning.overage_pt or 0.0) > (known.overage_pt or 0.0):
             worst[key] = replace(warning, message=f"最悪ケースで: {warning.message}", row=row)

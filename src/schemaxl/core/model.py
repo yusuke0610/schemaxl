@@ -3,7 +3,7 @@
 - Layout:  Annotated 内で型の隣に置くレイアウト制約メタデータ。
 - Auto / Fill: 列幅の指定。
 - Report:  帳票の宣言基底クラス(ジェネリック)。
-- Table:   単一テーブルのボディ定義。
+- Table:   表の定義。
 
 制約解決や書き出しの実処理はここでは行わない(solver / backend が担当)。
 `Report.render` は入力の検証と solver → backend への配線のみを受け持つ。
@@ -25,27 +25,36 @@ from typing import (
     get_type_hints,
 )
 
+from schemaxl.core.block import Block, KeyValue
 from schemaxl.core.errors import (
     NON_BLOCKING_WARNING_KINDS,
     LayoutError,
     LayoutWarning,
     SchemaxlWarning,
 )
-from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, default_measure, normalize
+from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, Wrap, default_measure, normalize
 from schemaxl.core.page import Page
 from schemaxl.core.style import (
     DEFAULT_LINE_HEIGHT,
     BorderStyle,
     HeaderStyle,
     HorizontalAlign,
+    Total,
     VerticalAlign,
     check_align,
     check_bold,
     check_line_height,
     check_table_style,
+    check_total,
 )
 from schemaxl.core.units import Length
-from schemaxl.core.values import CellValue, check_number_format, check_text, to_cell_value
+from schemaxl.core.values import (
+    CellValue,
+    check_number_format,
+    check_text,
+    to_cell_value,
+    total_of,
+)
 
 if TYPE_CHECKING:
     from schemaxl.backends.base import Backend, StrPath
@@ -138,6 +147,8 @@ class Layout:
     align: HorizontalAlign | None = None
     valign: VerticalAlign | None = None
     bold: bool = False
+    # "sum" なら、表の最後に合計行を足してこの列の合計を書く。
+    total: Total | None = None
 
     def __post_init__(self) -> None:
         # 表示を再現できない書式は幅を見積もれないので、宣言の時点で拒否する。
@@ -148,14 +159,15 @@ class Layout:
             check_text(self.join, "join")
         check_align(self.align, self.valign)
         check_bold(self.bold)
+        check_total(self.total)
 
 
 # --- ボディ定義 -----------------------------------------------------------
 
 
 @dataclass
-class Table:
-    """単一テーブルのボディ定義。
+class Table(Block):
+    """表の定義。
 
     各フィールドの Layout から列を構成する。行モデルは通常 `Report[RowT]` の
     ジェネリクスから推論されるため、`bind` は省略可能。明示したい場合のみ
@@ -175,8 +187,12 @@ class Table:
     font: str | None = None
     # 1 行の高さ(フォントサイズに対する比)。標準の行が高いフォントでは大きくする。
     line_height: float = DEFAULT_LINE_HEIGHT
+    # 合計行(`Layout(total="sum")`)の 1 列目に書く見出し。
+    total_label: str | None = None
 
     def __post_init__(self) -> None:
+        if self.total_label is not None:
+            check_text(self.total_label, "total_label")
         check_table_style(self.header_style, self.border, self.font)
         check_line_height(self.line_height)
         # 型を狭めても mypy を通さない利用者には届かない。黙って無視せず生成時に拒否する。
@@ -184,6 +200,41 @@ class Table:
             raise ValueError(
                 f"未対応の break_inside: {self.break_inside!r}(現在は 'avoid_row' のみ)"
             )
+
+
+@dataclass(frozen=True)
+class Body:
+    """`Report.body` を、表とその前後のブロックに分けたもの。"""
+
+    before: tuple[Block, ...]
+    table: Table
+    after: tuple[Block, ...]
+
+    @property
+    def blocks(self) -> tuple[Block, ...]:
+        return (*self.before, self.table, *self.after)
+
+    @property
+    def key_value(self) -> KeyValue | None:
+        return next((block for block in self.blocks if isinstance(block, KeyValue)), None)
+
+
+def parse_body(body: Any) -> Body:
+    """`Report.body`(`Table` か、ブロックの並び)を検査して `Body` にする。"""
+    if isinstance(body, Table):
+        return Body((), body, ())
+    if not isinstance(body, (list, tuple)):
+        raise TypeError("body は Table か、ブロックのリストとして宣言する")
+    for block in body:
+        if not isinstance(block, Block):
+            raise TypeError(f"body に並べられるのは Table や Text などのブロックだけ: {block!r}")
+    tables = [n for n, block in enumerate(body) if isinstance(block, Table)]
+    if len(tables) != 1:
+        raise ValueError(f"body には Table を 1 つだけ置く({len(tables)} 個あった)")
+    if sum(isinstance(block, KeyValue) for block in body) > 1:
+        raise ValueError("body に置ける KeyValue は 1 つまで")
+    n = tables[0]
+    return Body(tuple(body[:n]), body[n], tuple(body[n + 1 :]))
 
 
 # --- 列(モデルから抽出した solver 向けの中間表現)-----------------------
@@ -207,6 +258,7 @@ class Column:
     align: HorizontalAlign | None = None
     valign: VerticalAlign | None = None
     bold: bool = False
+    total: Total | None = None
 
 
 def columns_of(model: type[Any]) -> list[Column]:
@@ -239,10 +291,32 @@ def columns_of(model: type[Any]) -> list[Column]:
                 align=layout.align,
                 valign=layout.valign,
                 bold=layout.bold,
+                total=layout.total,
             )
         )
         index += 1
     return columns
+
+
+def key_value_columns(block: KeyValue) -> list[Column]:
+    """`KeyValue` の項目を、値を書く列(シートの 2 列目)の定義として取り出す。
+
+    値の幅は表の列で決まるので、文字は折り返すのを既定にし、数値・日付も左に寄せる。
+    """
+    columns = columns_of(block.bind)
+    for column in columns:
+        for name, declared in (("width", column.width != Auto()), ("total", column.total)):
+            if declared:
+                raise ValueError(f"{column.field_name}: KeyValue の項目に {name} は指定できない")
+    return [
+        replace(
+            column,
+            index=1,
+            overflow=column.overflow if column.overflow is not None else Wrap(),
+            align=column.align if column.align is not None else "left",
+        )
+        for column in columns
+    ]
 
 
 def cell_value(column: Column, row: Any) -> CellValue:
@@ -251,11 +325,21 @@ def cell_value(column: Column, row: Any) -> CellValue:
     dict / モデルインスタンスの両方に対応。型は保ったまま(`int` を `"12"` にしない)、
     list 値は `Layout.join`(未指定なら `DEFAULT_JOIN`)で 1 セルへ結合する。
     """
-    raw = (
-        row.get(column.field_name)
-        if isinstance(row, dict)
-        else getattr(row, column.field_name, None)
-    )
+    return _to_cell(column, _raw_value(column, row))
+
+
+def total_value(column: Column, rows: Sequence[Any]) -> CellValue:
+    """合計行の 1 セルの値。書式はその列のデータと同じ。"""
+    return _to_cell(column, total_of([_raw_value(column, row) for row in rows], column.field_name))
+
+
+def _raw_value(column: Column, row: Any) -> Any:
+    if isinstance(row, dict):
+        return row.get(column.field_name)
+    return getattr(row, column.field_name, None)
+
+
+def _to_cell(column: Column, raw: Any) -> CellValue:
     return to_cell_value(
         raw,
         join=column.join if column.join is not None else DEFAULT_JOIN,
@@ -288,6 +372,17 @@ def _coerce_row(model: type[Any], row: RowInput) -> Any:
     return model(**dict(zip(names, row)))
 
 
+def _coerce_info(block: KeyValue | None, info: RowInput | None) -> Any:
+    """`info` を `KeyValue` のモデルへ変換する。渡し忘れも、使われない値も黙って見逃さない。"""
+    if block is None:
+        if info is not None:
+            raise ValueError("body に KeyValue が無いので、info は使われない")
+        return None
+    if info is None:
+        raise ValueError("body に KeyValue があるので、info に値を渡す")
+    return _coerce_row(block.bind, info)
+
+
 def _report_warnings(layout_warnings: list[LayoutWarning], *, strict: bool) -> None:
     """solver が積んだ警告を strict に応じて扱う。
 
@@ -318,21 +413,31 @@ def _report_warnings(layout_warnings: list[LayoutWarning], *, strict: bool) -> N
 class Report(Generic[RowT]):
     """帳票の宣言基底クラス。
 
-    サブクラスで page(ページ設定。A4(...) 等)と body(Table)をクラス属性として宣言する::
+    サブクラスで page(ページ設定。A4(...) 等)と body をクラス属性として宣言する::
 
         class AllergyReport(Report[AllergyRow]):
             page = A4(orientation="portrait", margin=mm(15))
             body = Table(bind=AllergyRow)
+
+    body には `Table` か、`Table` 1 つと `Text` / `KeyValue` / `Spacer` を上から順に並べたリストを
+    書く。
     """
 
     page: Page
-    body: Table
+    body: Table | Sequence[Block]
+
+    @classmethod
+    def _bound_body(cls) -> Body:
+        """body を表とその前後に分け、行モデルを表へ結び付ける。"""
+        body = parse_body(cls.body)
+        return replace(body, table=replace(body.table, bind=cls._row_model()))
 
     @classmethod
     def _row_model(cls) -> type[Any]:
         """行モデルを解決する。`Table.bind` 優先、なければ `Report[RowT]` から推論。"""
-        if cls.body.bind is not None:
-            return cls.body.bind
+        table = parse_body(cls.body).table
+        if table.bind is not None:
+            return table.bind
         for klass in cls.__mro__:
             for base in getattr(klass, "__orig_bases__", ()):
                 if get_origin(base) is Report:
@@ -346,6 +451,7 @@ class Report(Generic[RowT]):
         cls,
         rows: list[RowInput],
         *,
+        info: RowInput | None = None,
         measure: TextMeasurer | None = None,
         sheet_name: str | None = None,
     ) -> PlacementPlan:
@@ -355,6 +461,9 @@ class Report(Generic[RowT]):
         リスト(フィールド宣言順で位置マップ)を受け付ける。各行は内部で
         行モデルへ変換され、Pydantic のデータ制約で検証される。
 
+        `info` は `KeyValue` に書く値。1 行ぶんと同じ形で渡し、同じように検証される。
+        `KeyValue` を置いた帳票では必須。
+
         `measure` は文字幅の計測器(`(text, font_pt) -> pt`)。未指定なら
         `default_measure`(東アジア文字幅による近似)。レイアウト警告は送出せず
         `plan.warnings` に載せたまま返す(扱いを決めるのは `render` の `strict`)。
@@ -362,13 +471,13 @@ class Report(Generic[RowT]):
         # solver は本モジュールへ依存するため、循環 import 回避で遅延 import する。
         from schemaxl.core.solver import solve
 
+        body = cls._bound_body()
         row_model = cls._row_model()
-        table = cls.body if cls.body.bind is not None else replace(cls.body, bind=row_model)
-        validated = [_coerce_row(row_model, row) for row in rows]
         return solve(
             cls.page,
-            table,
-            validated,
+            body,
+            [_coerce_row(row_model, row) for row in rows],
+            info=_coerce_info(body.key_value, info),
             measure=measure if measure is not None else default_measure,
             sheet_name=sheet_name,
         )
@@ -379,6 +488,7 @@ class Report(Generic[RowT]):
         rows: list[RowInput],
         path: StrPath,
         *,
+        info: RowInput | None = None,
         measure: TextMeasurer | None = None,
         backend: Backend | None = None,
         sheet_name: str | None = None,
@@ -386,7 +496,7 @@ class Report(Generic[RowT]):
     ) -> None:
         """rows を帳票化して path に書き出す。`plan` を作って backend へ渡すだけの配線。
 
-        - `measure` / `sheet_name` は `plan` と同じ。
+        - `info` / `measure` / `sheet_name` は `plan` と同じ。
         - `backend` は書き出し先の実装(`Backend`)。未指定なら openpyxl で xlsx を書く。
         - `strict=True`(既定)は、`Shrink` の下限でも収まらない等のレイアウト警告が
           1 件でもあれば `LayoutError` を送出し、ファイルを書き出さない。見切れた帳票を
@@ -395,7 +505,7 @@ class Report(Generic[RowT]):
 
         パイプライン: モデル → solver(制約解決)→ PlacementPlan → backend(書き出し)。
         """
-        plan = cls.plan(rows, measure=measure, sheet_name=sheet_name)
+        plan = cls.plan(rows, info=info, measure=measure, sheet_name=sheet_name)
         _report_warnings(plan.warnings, strict=strict)
         if backend is None:
             from schemaxl.backends.openpyxl_backend import OpenpyxlBackend

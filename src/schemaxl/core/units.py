@@ -142,10 +142,16 @@ def pt_to_excel_margin(value_pt: float) -> float:
     return value_pt / PT_PER_INCH
 
 
-def column_to_content_width(width_pt: float) -> float:
-    """列幅のうち、文字を置ける幅 pt を返す(列が最も狭く描かれる場合の値)。"""
-    column_px = pt_to_excel_column_width(width_pt) * _PX_PER_COLUMN_WIDTH_UNIT
-    return max(0, math.floor(column_px + _PX_TOLERANCE) - _CELL_PADDING_PX) * _PT_PER_PX
+def column_to_content_width(*widths_pt: float) -> float:
+    """列幅のうち、文字を置ける幅 pt を返す(列が最も狭く描かれる場合の値)。
+
+    複数の列幅を渡すと、それらを結合したセルの値になる。
+    """
+    cell_px = sum(
+        math.floor(pt_to_excel_column_width(width) * _PX_PER_COLUMN_WIDTH_UNIT + _PX_TOLERANCE)
+        for width in widths_pt
+    )
+    return max(0, cell_px - _CELL_PADDING_PX) * _PT_PER_PX
 
 
 def content_to_column_width(content_pt: float) -> float:

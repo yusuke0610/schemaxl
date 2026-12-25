@@ -13,16 +13,28 @@ import re
 import types
 import typing
 from collections.abc import Callable, Collection, Iterable, MutableSequence, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, get_args, get_origin
 
 from pydantic.fields import FieldInfo
 
+from schemaxl.core.block import Block, KeyValue, Spacer, Text
 from schemaxl.core.check import WorstCase, is_error, worst_case
 from schemaxl.core.errors import LayoutError, LayoutWarning
 from schemaxl.core.fields import field_info, unwrap
-from schemaxl.core.model import DEFAULT_JOIN, Auto, Column, Fill, Layout, Report, Table, columns_of
+from schemaxl.core.model import (
+    DEFAULT_JOIN,
+    Auto,
+    Body,
+    Column,
+    Fill,
+    Layout,
+    Report,
+    Table,
+    columns_of,
+    key_value_columns,
+)
 from schemaxl.core.overflow import (
     DEFAULT_FONT_PT,
     Shrink,
@@ -53,15 +65,16 @@ def _text(value: str) -> str:
     return re.sub(r"\r\n|\r|\n", "<br>", escaped)
 
 
-def _code(value: str) -> str:
+def _code(value: str, *, in_table: bool = True) -> str:
     """文字列をコードとして表示する Markdown にする。"""
     # 中にあるバッククォートの並びより長い囲みを使う。
     fence = "`" * (max((len(run) for run in re.findall(r"`+", value)), default=0) + 1)
     # 両端の空白は 1 つずつ削られる(空白だけの場合は削られない)。バッククォートは囲みとくっつく。
     trimmed = value.startswith(" ") and value.endswith(" ") and value.strip(" ") != ""
     pad = " " if trimmed or value.startswith("`") or value.endswith("`") else ""
-    # 表の中では、コードの中の "|" も区切りとして読まれる。
-    shown = value.replace("|", "\\|").replace("\n", "\\n").replace("\r", "\\r")
+    shown = value.replace("\n", "\\n").replace("\r", "\\r")
+    if in_table:  # コードの中の "|" も区切りとして読まれる
+        shown = shown.replace("|", "\\|")
     return f"{fence}{pad}{shown}{pad}{fence}"
 
 
@@ -277,15 +290,28 @@ _ITEMS: tuple[tuple[str, Callable[[_Field], str], bool], ...] = (
         False,
     ),
     ("配置", _align, False),
+    ("合計行", lambda item: "合計" if item.column.total else _NONE, False),
     ("太字", lambda item: "○" if item.column.bold else _NONE, False),
     ("説明", lambda item: _text(item.info.description or "") or _NONE, False),
 )
 
 
-def _column_table(model: type[Any], columns: list[Column]) -> list[str]:
+# `KeyValue` の項目。値の幅は表の列で決まり、すべて 2 列目から始まるので、番号と幅は載せない。
+_KEY_VALUE_ITEMS = tuple(
+    ("項目" if title == "列" else title, value, always)
+    for title, value, always in _ITEMS
+    if title not in ("#", "幅")
+)
+
+
+def _column_table(
+    model: type[Any],
+    columns: list[Column],
+    shown_items: tuple[tuple[str, Callable[[_Field], str], bool], ...] = _ITEMS,
+) -> list[str]:
     fields = [_read_field(model, column) for column in columns]
     shown: list[tuple[str, list[str]]] = []
-    for title, value, always in _ITEMS:
+    for title, value, always in shown_items:
         values = [value(item) for item in fields]
         if always or any(text != _NONE for text in values):
             shown.append((title, values))
@@ -304,13 +330,27 @@ def _margin(page: Page) -> str:
 
 
 def _rows_per_page(
-    page: Page, table: Table, worst: WorstCase, measure: TextMeasurer | None
+    page: Page, body: Body, worst: WorstCase, measure: TextMeasurer | None
 ) -> str | None:
-    """1 ページに入る行数の見積もり。見出しの高さも改ページも solver に計算させる。"""
-    from schemaxl.core.solver import resolve_page_breaks, solve
+    """1 ページに入る行数の見積もり。見出しの高さも改ページも solver に計算させる。
+
+    表の前にブロックがあれば 1 ページ目は少なくなるので、2 ページ目以降の行数を見積もる。
+    """
+    from schemaxl.core.solver import (
+        key_value_labels,
+        resolve_column_widths,
+        resolve_header_height,
+        resolve_page_breaks,
+    )
+
+    measure = measure if measure is not None else default_measure
+
+    table = body.table
 
     def count(row_pt: float, header_pt: float, limit: int) -> int:
         """高さ `row_pt` の行が 1 ページ目に入る数。`limit` 行を超える分は数えない。"""
+        if body.before and not table.repeat_header:
+            header_pt = 0.0  # 見出しは 1 ページ目にしか無い
         # 0 行目から始めて最初に改ページする行の番号が、1 ページ目に入る行数。
         heights = dict.fromkeys(range(limit + 1), row_pt)
         breaks = resolve_page_breaks(table, heights, page, header_height_pt=header_pt)
@@ -319,15 +359,18 @@ def _rows_per_page(
     row_pt = DEFAULT_FONT_PT * table.line_height
     try:
         # 行が無ければ Auto の列が見出しぶんの幅で済むので、見出しは最も低くなる。
-        empty = solve(page, table, [], measure=measure if measure is not None else default_measure)
-        most = count(row_pt, empty.row_heights[1], int(page.printable_size_pt()[1] / row_pt) + 1)
+        widths = resolve_column_widths(
+            table, [], page, measure=measure, labels=key_value_labels(body)
+        )
+        header_pt = resolve_header_height(table, widths, measure=measure)
+        most = count(row_pt, header_pt, int(page.printable_size_pt()[1] / row_pt) + 1)
     except LayoutError:
         return None
     shown = f"最大 {most} 行(どの行も 1 行に収まる場合)"
     # 最悪ケースの分からない列があると、最も少ない場合は見積もれない。
-    if worst.plan is not None and worst.complete:
-        header_pt, *rows_pt = (height for _, height in sorted(worst.plan.row_heights.items()))
-        fewest = count(max(rows_pt), header_pt, most)
+    if worst.heights is not None and worst.complete:
+        header_pt, highest_pt = worst.heights
+        fewest = count(highest_pt, header_pt, most)
         if fewest < most:
             shown += f"、最小 {fewest} 行(どの行も最も高くなる場合)"
     return shown
@@ -346,12 +389,32 @@ def _header_style(table: Table) -> str | None:
     return "、".join(text for text in shown if text) or None
 
 
-def _summary(page: Page, table: Table, rows_per_page: str | None) -> list[str]:
+def _block(block: Block) -> str:
+    """ブロック 1 つの説明。"""
+    if isinstance(block, Text):
+        styles = [
+            f"{block.font_pt:g}pt" if block.font_pt != DEFAULT_FONT_PT else "",
+            "太字" if block.bold else "",
+            f"横: {_ALIGNS[block.align]}" if block.align else "",
+        ]
+        style = "、".join(text for text in styles if text)
+        return f"文字: {_code(block.text, in_table=False)}" + (f"({style})" if style else "")
+    if isinstance(block, Spacer):
+        return f"空き: {_length(block.height)}"
+    if isinstance(block, KeyValue):
+        return "項目(項目名と値を 1 行ずつ)"
+    if isinstance(block, Table):
+        return "表"
+    return _code(type(block).__name__)
+
+
+def _summary(page: Page, body: Body, rows_per_page: str | None) -> list[str]:
+    table = body.table
     items = (
         ("用紙", f"{_text(page.size.name)} {_ORIENTATIONS[page.orientation]}"),
         ("余白", _margin(page)),
-        ("ヘッダ", _code(page.header) if page.header else None),
-        ("フッタ", _code(page.footer) if page.footer else None),
+        ("ヘッダ", _code(page.header, in_table=False) if page.header else None),
+        ("フッタ", _code(page.footer, in_table=False) if page.footer else None),
         ("見出し行", "各ページで繰り返す" if table.repeat_header else "最初のページだけ"),
         ("見出し行の書式", _header_style(table)),
         ("罫線", _BORDERS[table.border] if table.border else None),
@@ -362,7 +425,8 @@ def _summary(page: Page, table: Table, rows_per_page: str | None) -> list[str]:
             if table.line_height != DEFAULT_LINE_HEIGHT
             else None,
         ),
-        ("1 ページの行数", rows_per_page),
+        ("合計行の見出し", _text(table.total_label) if table.total_label else None),
+        ("1 ページの行数" + ("(2 ページ目以降)" if body.before else ""), rows_per_page),
     )
     return [f"- {name}: {value}" for name, value in items if value is not None]
 
@@ -380,16 +444,24 @@ def docs(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> s
     「確認事項」として載せる。`measure` は `check` / `render` と同じ文字幅計測器。
     """
     model = report._row_model()
-    table = report.body if report.body.bind is not None else replace(report.body, bind=model)
+    body = report._bound_body()
     worst = worst_case(report, measure=measure)
     title, *rest = inspect.cleandoc(report.__doc__ or report.__name__).split("\n", 1)
     sections = [
         [f"# {_text(title)}"],
         ["\n".join(rest).strip()],
-        _summary(report.page, table, _rows_per_page(report.page, table, worst, measure)),
-        ["## 列"],
-        _column_table(model, columns_of(model)),
+        _summary(report.page, body, _rows_per_page(report.page, body, worst, measure)),
     ]
+    if len(body.blocks) > 1:
+        order = [f"{n}. {_block(block)}" for n, block in enumerate(body.blocks, start=1)]
+        sections += [["## 構成(上から順)"], order]
+    if body.key_value is not None:
+        items = key_value_columns(body.key_value)
+        sections += [
+            ["## 項目"],
+            _column_table(body.key_value.bind, items, _KEY_VALUE_ITEMS),
+        ]
+    sections += [["## 列"], _column_table(model, columns_of(model))]
     if worst.findings:
         sections += [["## 確認事項"], [_finding(finding) for finding in worst.findings]]
     blocks = ("\n".join(section) for section in sections)
