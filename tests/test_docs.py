@@ -23,6 +23,7 @@ from schemaxl import (
     Table,
     Truncate,
     Wrap,
+    check,
     docs,
     mm,
 )
@@ -243,20 +244,25 @@ def test_the_fewest_rows_are_omitted_when_a_column_was_not_analyzed() -> None:
     assert "最小" not in _docs(WithNumber)
 
 
-def test_a_tiny_shrink_limit_does_not_exhaust_memory() -> None:
+@pytest.mark.parametrize("min_pt", [1e-12, 3e-306])
+def test_a_tiny_shrink_limit_does_not_break_the_row_count(min_pt) -> None:
     class Row(BaseModel):
         a: Annotated[
             str,
             Field(max_length=5),
-            Layout(header="a", width=Auto(max=mm(10)), overflow=Shrink(min_pt=1e-12)),
+            Layout(header="", width=Auto(max=mm(10)), overflow=Shrink(min_pt=min_pt)),
         ]
 
     class R(Report[Row]):
         page = A4(margin=mm(15))
         body = Table(line_height=1)
 
-    # どれだけ縮めても入らない計測器。行の高さが下限の 1e-12pt になる。
-    text = docs(R, measure=lambda text, font_pt: 1e6 if text else 0.0)
+    def measure(text: str, font_pt: float) -> float:
+        return 1e308 if text else 0.0  # どれだけ縮めても入らない
+
+    [finding] = check(R, measure=measure)
+    assert f"min_pt={min_pt:g}pt でも" in finding.message
+    text = docs(R, measure=measure)
     assert "最大 " in text and "最小" not in text
 
 

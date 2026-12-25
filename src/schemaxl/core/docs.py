@@ -312,8 +312,7 @@ def _rows_per_page(
     def count(row_pt: float, header_pt: float, limit: int) -> int:
         """高さ `row_pt` の行が 1 ページ目に入る数。`limit` 行を超える分は数えない。"""
         # 0 行目から始めて最初に改ページする行の番号が、1 ページ目に入る行数。
-        enough = min(int(page.printable_size_pt()[1] / row_pt) + 2, limit + 1)
-        heights = dict.fromkeys(range(enough), row_pt)
+        heights = dict.fromkeys(range(limit + 1), row_pt)
         breaks = resolve_page_breaks(table, heights, page, header_height_pt=header_pt)
         return breaks[0] if breaks else limit
 
