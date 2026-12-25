@@ -29,11 +29,13 @@ _PT_PER_PX = PT_PER_INCH / 96.0
 _STANDARD_DIGIT_WIDTH_PT = 11.0 * 1038 / 2048
 PT_PER_COLUMN_WIDTH_UNIT = _STANDARD_DIGIT_WIDTH_PT  # ≒ 5.575
 
-# 逆に、文字が列に収まるかは狭いほう(画面)で見積もる。
-_NARROWEST_COLUMN_RATIO = 7 * _PT_PER_PX / PT_PER_COLUMN_WIDTH_UNIT  # ≒ 0.94
-
-# 列幅のうち文字を置けない部分。左右の余白 2px ずつ + 枠線 1px(ECMA-376 18.3.1.13)。
-CELL_PADDING_PT = 5 * _PT_PER_PX  # = 3.75
+# 逆に、文字が列に収まるかは狭いほう(画面)で見積もる。画面の列幅は整数 px になるので、
+# 端数は切り捨てて考える。列幅のうち 5px(左右の余白 2px ずつ + 枠線 1px。ECMA-376
+# 18.3.1.13)には文字を置けない。
+_PX_PER_COLUMN_WIDTH_UNIT = 7
+_CELL_PADDING_PX = 5
+# 換算の丸め誤差で、ちょうど整数の px を 1px 少なく(多く)数えないための許容量。
+_PX_TOLERANCE = 1e-6
 
 _UNIT_TO_PT = {"mm": PT_PER_MM, "pt": 1.0}
 
@@ -139,9 +141,11 @@ def pt_to_excel_margin(value_pt: float) -> float:
 
 def column_to_content_width(width_pt: float) -> float:
     """列幅のうち、文字を置ける幅 pt を返す(列が最も狭く描かれる場合の値)。"""
-    return max(0.0, width_pt * _NARROWEST_COLUMN_RATIO - CELL_PADDING_PT)
+    column_px = pt_to_excel_column_width(width_pt) * _PX_PER_COLUMN_WIDTH_UNIT
+    return max(0, math.floor(column_px + _PX_TOLERANCE) - _CELL_PADDING_PX) * _PT_PER_PX
 
 
 def content_to_column_width(content_pt: float) -> float:
-    """幅 content_pt の文字を置くのに要る列幅 pt を返す(`column_to_content_width` の逆)。"""
-    return (content_pt + CELL_PADDING_PT) / _NARROWEST_COLUMN_RATIO
+    """幅 content_pt の文字を置ける最小の列幅 pt を返す(整数 px に切り上げる)。"""
+    column_px = math.ceil(content_pt / _PT_PER_PX - _PX_TOLERANCE) + _CELL_PADDING_PX
+    return column_px / _PX_PER_COLUMN_WIDTH_UNIT * PT_PER_COLUMN_WIDTH_UNIT

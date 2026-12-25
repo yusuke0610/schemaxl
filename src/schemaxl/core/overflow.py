@@ -140,7 +140,11 @@ def _wrap_lines(text: str, width_pt: float, font_pt: float, measure: TextMeasure
 
 def _fit_wrap(text: str, width_pt: float, base_font_pt: float, measure: TextMeasurer) -> FitResult:
     lines = _wrap_lines(text, width_pt, base_font_pt, measure)
-    return FitResult(lines=tuple(lines), font_pt=base_font_pt)
+    # 1 文字だけで幅を超える列では、折り返しても収まらない。文字は落とさず警告を残す。
+    warnings: tuple[str, ...] = ()
+    if any(measure(line, base_font_pt) > width_pt for line in lines):
+        warnings = (f"1 文字ずつ折り返しても幅 {width_pt:.1f}pt に収まらない",)
+    return FitResult(lines=tuple(lines), font_pt=base_font_pt, warnings=warnings)
 
 
 def _fit_shrink(

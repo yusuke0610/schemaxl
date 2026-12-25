@@ -10,6 +10,7 @@ solver は純粋関数なので、ファイル I/O・openpyxl なしで検証で
 を扱う。
 """
 
+import math
 import traceback
 from datetime import date
 from decimal import Decimal
@@ -31,17 +32,17 @@ PAGE = A4(orientation="portrait", margin=mm(15))
 
 
 # 列幅のうち文字を置ける幅。画面では 1 単位が 7px に丸められ、印刷時(数字の本来の幅)より
-# 狭くなる。さらに左右の余白と枠線で 5px 減る。
+# 狭くなる。全体の px は切り捨てられ、さらに左右の余白と枠線で 5px 減る。
 _PX = 72 / 96
-_SCREEN_RATIO = 7 * _PX / (11 * 1038 / 2048)
+_PRINTED_UNIT_PT = 11 * 1038 / 2048
 
 
 def usable(column_pt: float) -> float:
-    return column_pt * _SCREEN_RATIO - 5 * _PX
+    return (math.floor(column_pt / _PRINTED_UNIT_PT * 7 + 1e-6) - 5) * _PX
 
 
 def column_for(content_pt: float) -> float:
-    return (content_pt + 5 * _PX) / _SCREEN_RATIO
+    return (math.ceil(content_pt / _PX - 1e-6) + 5) / 7 * _PRINTED_UNIT_PT
 
 
 def char_measure(text: str, font_pt: float) -> float:
@@ -281,7 +282,7 @@ def test_wrap_in_an_auto_column_actually_increases_the_row_height() -> None:
     rows = [{"long": "あ" * 40}]
     widths = resolve_column_widths(table, rows, PAGE, measure=char_measure)
     heights = resolve_row_heights(table, rows, widths, measure=char_measure)
-    # 幅 30mm のうち文字を置けるのは 76.3pt。11pt の文字は 6 文字ぶんで、40 文字なら 7 行。
+    # 幅 30mm のうち文字を置けるのは 75.75pt。11pt の文字は 6 文字ぶんで、40 文字なら 7 行。
     assert heights[0] == pytest.approx(7 * 11.0 * 1.2)
 
 
@@ -292,10 +293,10 @@ def test_shrink_row_height_stays_single_line() -> None:
         code: Annotated[str, Layout(header="コード", width=Auto(), overflow=Shrink(min_pt=1))]
 
     table = Table(bind=Row)
-    # 10 文字 × 11pt = 110pt を、文字を置ける幅 50pt へ。font = 11*50/110 = 5pt、1 行。
-    widths = {0: column_for(50.0)}
+    # 10 文字 × 11pt = 110pt を、文字を置ける幅 49.5pt へ。font = 11*49.5/110 = 4.95pt、1 行。
+    widths = {0: column_for(49.5)}
     heights = resolve_row_heights(table, [{"code": "abcdefghij"}], widths, measure=char_measure)
-    assert heights[0] == pytest.approx(1 * 5.0 * LINE_HEIGHT_FACTOR)
+    assert heights[0] == pytest.approx(1 * 4.95 * LINE_HEIGHT_FACTOR)
 
 
 def test_row_height_is_the_max_across_columns() -> None:
@@ -568,7 +569,7 @@ def test_header_uses_the_column_overflow_strategy_when_the_width_is_capped() -> 
     plan = solve(PAGE, Table(bind=Row), [{"v": "あ"}], measure=char_measure)
     header = next(c for c in plan.cells if c.row == 1)
     assert header.wrap is True
-    # 幅 10mm(文字を置けるのは 22.9pt)に 11pt の文字は 2 文字ぶん。11 文字なら 6 行。
+    # 幅 10mm(文字を置けるのは 22.5pt)に 11pt の文字は 2 文字ぶん。11 文字なら 6 行。
     assert plan.row_heights[1] == pytest.approx(6 * 11.0 * 1.2)
 
 
@@ -728,7 +729,7 @@ def test_truncated_cells_carry_the_shortened_text_and_a_truncated_warning() -> N
     class Row(BaseModel):
         name: Annotated[str, Layout(header="名", width=Auto(max=mm(10)), overflow=Truncate())]
 
-    width_pt = usable(mm(10).to_pt())  # 22.9pt → 11pt の文字が 2 文字まで
+    width_pt = usable(mm(10).to_pt())  # 22.5pt → 11pt の文字が 2 文字まで
     plan = solve(PAGE, Table(bind=Row), [Row(name="あいうえお")], measure=char_measure)
 
     cell = next(c for c in plan.cells if c.row == 2)
@@ -913,7 +914,7 @@ def test_a_marker_that_does_not_fit_reports_its_own_overage() -> None:
 
     class Row(BaseModel):
         v: Annotated[
-            str, Layout(header="", width=Auto(max=pt(column_for(11))), overflow=Truncate("..."))
+            str, Layout(header="", width=Auto(max=pt(column_for(11.25))), overflow=Truncate("..."))
         ]
 
     plan = solve(
@@ -923,4 +924,20 @@ def test_a_marker_that_does_not_fit_reports_its_own_overage() -> None:
         measure=lambda text, font_pt: len(text) * font_pt,
     )
     overage = {w.kind: w.overage_pt for w in plan.warnings}
-    assert overage == {"overflow": pytest.approx(22), "truncated": pytest.approx(11)}
+    assert overage == {
+        "overflow": pytest.approx(33 - 11.25),
+        "truncated": pytest.approx(22 - 11.25),
+    }
+
+
+def test_a_character_wider_than_a_wrap_column_is_reported() -> None:
+    """1 文字ずつ折り返しても入らない列を、警告なしで通さないこと(ヘッダもデータも)。"""
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        v: Annotated[str, Layout(header="名", width=Auto(max=pt(15)), overflow=Wrap())]
+
+    plan = solve(PAGE, Table(bind=Row), [{"v": "あい"}], measure=char_measure)
+    assert [cell.value for cell in plan.cells] == ["名", "あい"]  # 文字は落とさない
+    assert [(w.kind, w.row) for w in plan.warnings] == [("overflow", 1), ("overflow", 2)]
+    assert plan.warnings[0].overage_pt == pytest.approx(11.0 - usable(15.0))

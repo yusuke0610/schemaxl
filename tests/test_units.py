@@ -12,7 +12,6 @@ import math
 import pytest
 
 from schemaxl.core.units import (
-    CELL_PADDING_PT,
     PT_PER_COLUMN_WIDTH_UNIT,
     column_to_content_width,
     content_to_column_width,
@@ -68,7 +67,25 @@ def test_content_width_is_the_narrowest_rendering_minus_the_padding() -> None:
 
 
 def test_a_column_narrower_than_the_padding_has_no_room_for_text() -> None:
-    assert column_to_content_width(CELL_PADDING_PT / 2) == 0.0
+    assert column_to_content_width(2.0) == 0.0
+
+
+@pytest.mark.parametrize("content_pt", [0.1, 11.0, 55.0, 55.2, 440.0])
+def test_a_column_sized_for_a_text_has_room_for_it_after_pixel_rounding(content_pt) -> None:
+    column_pt = content_to_column_width(content_pt)
+    # Excel の画面では列幅の px が切り捨てられる。余白 5px を除いても文字が入ること。
+    column_px = math.floor(column_pt / PT_PER_COLUMN_WIDTH_UNIT * 7 + 1e-6)
+    assert (column_px - 5) * 72 / 96 >= content_pt - 1e-6
+    assert column_to_content_width(column_pt) >= content_pt - 1e-6
+    # 1px 狭い列には入らない(必要以上に広げていない)。
+    narrower_pt = (column_px - 1) / 7 * PT_PER_COLUMN_WIDTH_UNIT
+    assert column_to_content_width(narrower_pt) < content_pt
+
+
+def test_a_fraction_of_a_pixel_gives_no_room_for_text() -> None:
+    # 78.34px の列は画面で 78px になり、文字を置けるのは 73px = 54.75pt。
+    column_pt = 78.34 / 7 * PT_PER_COLUMN_WIDTH_UNIT
+    assert column_to_content_width(column_pt) == pytest.approx(54.75)
 
 
 # --- 値域 ----------------------------------------------------------------
