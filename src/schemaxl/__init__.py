@@ -8,6 +8,7 @@ dynamic version でここを読む)。
 
 from schemaxl.backends.base import Backend
 from schemaxl.core.check import check
+from schemaxl.core.docs import docs
 from schemaxl.core.model import (
     Auto,
     Fill,
@@ -43,6 +44,7 @@ __all__ = [
     "Truncate",
     "Wrap",
     "check",
+    "docs",
     "mm",
     "pt",
 ]

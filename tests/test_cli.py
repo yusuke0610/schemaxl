@@ -1,4 +1,4 @@
-"""CLI(`schemaxl check`)のテスト。終了コードと出力だけを見る。
+"""CLI(`schemaxl check` / `schemaxl docs`)のテスト。終了コードと出力だけを見る。
 
 検出ロジックの網羅は test_check.py が担う。ここでは対象の import・表示形式・
 終了コード(0 / 1 / 2)の配線を確かめる。
@@ -157,3 +157,20 @@ def test_output_printed_by_the_target_module_does_not_break_json(
     captured = capsys.readouterr()
     assert json.loads(captured.out)["findings"] == []
     assert "loading" in captured.err
+
+
+def test_docs_prints_the_specification(module, capsys) -> None:
+    assert main(["docs", f"{module}:Tight"]) == 0  # 収まらない構成でも仕様書は出す
+    out = capsys.readouterr().out
+    assert out.startswith("# Tight\n")
+    assert "| 1 | 名 | `name` |" in out
+    assert "**要修正**" in out
+    assert not out.endswith("\n\n")
+
+
+@pytest.mark.parametrize("name", ["Missing", "NoBody", "NoRowModel", "UnknownName"])
+def test_docs_exits_two_for_bad_targets(module, capsys, name) -> None:
+    assert main(["docs", f"{module}:{name}"]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("schemaxl docs: ")

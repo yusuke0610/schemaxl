@@ -154,6 +154,35 @@ error / warning の線引きは `render(strict=True)` が止めるもの・止�
 数値の列は最悪ケースを作らず、警告も出さない(桁数の上限を宣言する手段がまだ無い)。`Auto` の数値列が
 実データで広がり、その分だけ `Fill` 列が狭くなって収まらなくなる場合も検出できない。
 
+### 帳票仕様書の生成(`schemaxl docs`)
+
+宣言から、レビューや引き継ぎに使える仕様書(Markdown)を作る。コードから作るので、実装と食い違わない。
+
+```bash
+schemaxl docs myapp.reports:AllergyReport > spec.md
+```
+
+```python
+from schemaxl import docs
+markdown = docs(AllergyReport)
+```
+
+```markdown
+- 用紙: A4 縦
+- 余白: 15mm
+- 1 ページの行数: 最大 49 行(どの行も 1 行に収まる場合)
+
+| # | 列 | フィールド | 型 | データの制約 | 幅 | 収まらないとき | 区切り文字 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 児童名 | `child_name` | str | 最大 30 文字 | 自動(下限 30mm) | 折り返す | — |
+| 2 | アレルゲン | `allergens` | list\[str\] | — | 残り幅 | 8pt まで縮小 | `、` |
+```
+
+- 題名は `Report` のクラスの docstring の 1 行目(無ければクラス名)。2 行目以降は説明として載せる。
+- 列の説明は `Field(description="...")` に書く。表示形式・配置・説明などは、使っている列があるときだけ載る。
+- `schemaxl check` の検出結果も「確認事項」として載せる。収まらない構成でも仕様書は出す(終了コード 0)。
+- 1 ページの行数は solver の改ページ計算による見積もり。上限の分からない列があると、最小の行数は載らない。
+
 ## API スケッチ
 
 > 以下は [`examples/allergy_report.py`](examples/allergy_report.py) としてそのまま動作します(`python examples/allergy_report.py` で `report.xlsx` を書き出す)。
@@ -273,6 +302,7 @@ Pydantic モデル(単一の真実)
 | overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
 | 制約解決 | `core/solver.py` | 列幅・行高・改ページの解決(**純粋関数**) |
 | 静的検証 | `core/check.py` | 最悪ケースの行を solver に通す `check`(**純粋関数**)。CLI は `cli.py` |
+| 仕様書 | `core/docs.py` | 宣言から Markdown の仕様書を作る `docs`(**純粋関数**) |
 | 書式 | `core/style.py` | `HeaderStyle` と、配置・罫線・背景色の指定の検査 |
 | セル値 | `core/values.py` | 値の型の保持と、書式適用後の表示文字列(幅計測の入力) |
 | 配置計画 | `core/plan.py` | 配置計画の中間表現 `PlacementPlan` |
@@ -354,7 +384,7 @@ pip install -e ".[dev]"
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
 - [ ] データプロファイリング(実データ / DB スキーマから制約違反を事前検出しレポート)(#18)
 - [ ] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援(#18)
-- [ ] 帳票仕様書(Markdown)の自動生成(#19)
+- [x] 帳票仕様書(Markdown)の自動生成: `schemaxl docs`(#19)
 - [ ] バックエンドの追加(LibreOffice / PDF 等)(#17)
 
 その他の改善・不具合は [Issues](https://github.com/yusuke0610/schemaxl/issues) を参照。
