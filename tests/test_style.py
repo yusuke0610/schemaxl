@@ -101,6 +101,25 @@ def test_unknown_styles_are_rejected_when_declared(declare, message) -> None:
         declare()
 
 
-def test_header_style_must_be_a_header_style() -> None:
-    with pytest.raises(TypeError, match="header_style"):
-        Table(header_style={"bold": True})
+@pytest.mark.parametrize(
+    ("declare", "message"),
+    [
+        (lambda: HeaderStyle(bold="false"), "bold"),
+        (lambda: Layout(header="名", bold=1), "bold"),
+        (lambda: Table(header_style={"bold": True}), "header_style"),
+    ],
+)
+def test_styles_of_the_wrong_type_are_rejected_when_declared(declare, message) -> None:
+    with pytest.raises(TypeError, match=message):
+        declare()
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "error"),
+    [("header_style", {"bold": True}, TypeError), ("border", "dotted", ValueError)],
+)
+def test_styles_changed_after_construction_are_checked_by_the_solver(name, value, error) -> None:
+    table = Table(bind=OrderRow)
+    setattr(table, name, value)
+    with pytest.raises(error, match=name):
+        solve(PAGE, table, ROWS)

@@ -39,7 +39,8 @@ from schemaxl.core.style import (
     HorizontalAlign,
     VerticalAlign,
     check_align,
-    check_border,
+    check_bold,
+    check_table_style,
 )
 from schemaxl.core.units import Length
 from schemaxl.core.values import CellValue, check_number_format, check_text, to_cell_value
@@ -144,6 +145,7 @@ class Layout:
         if self.join is not None:
             check_text(self.join, "join")
         check_align(self.align, self.valign)
+        check_bold(self.bold)
 
 
 # --- ページ設定 -----------------------------------------------------------
@@ -180,9 +182,7 @@ class Table:
     border: BorderStyle | None = None
 
     def __post_init__(self) -> None:
-        check_border(self.border)
-        if self.header_style is not None and not isinstance(self.header_style, HeaderStyle):
-            raise TypeError(f"header_style は HeaderStyle で指定する: {self.header_style!r}")
+        check_table_style(self.header_style, self.border)
         # 型を狭めても mypy を通さない利用者には届かない。黙って無視せず生成時に拒否する。
         if self.break_inside != "avoid_row":
             raise ValueError(

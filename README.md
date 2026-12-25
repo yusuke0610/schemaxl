@@ -194,7 +194,7 @@ class AllergyReport(Report[AllergyRow]):
   整数部が 15 桁以内なら、小数部が長くても数値のまま書く(合計 15 桁を超えた小数は Excel が丸める)。`NaN` / 無限大は `ValueError`(欠損値は `None` で渡す)。
   書式未指定で整数部が 12 桁以上の `int` / `Decimal` は、指数表記にならないよう `0` 系の書式を付ける。
 - **見た目は、列ごとの指定を `Layout`、表全体の指定を `Table` に書く。** 何も書かなければ標準の見た目のまま。
-  - `Layout(align="right", valign="center", bold=True)` … その列のデータセルの配置と太字。
+  - `Layout(header="金額", align="right", valign="center", bold=True)` … その列のデータセルの配置と太字。
     `align` は `left` / `center` / `right`(未指定なら Excel の既定で、文字は左、数値・日付は右)、
     `valign` は `top`(既定)/ `center` / `bottom`。
   - `Table(header_style=HeaderStyle(align=..., valign=..., bold=..., background="#RRGGBB"))` … ヘッダ行の書式。

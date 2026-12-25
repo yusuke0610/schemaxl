@@ -322,12 +322,18 @@ def test_styles_are_written_and_read_back(tmp_path) -> None:
     assert plain.border.left.style is None
 
 
-def test_bold_without_a_font_size_keeps_the_default_size(tmp_path) -> None:
+@pytest.mark.parametrize(
+    ("font_pt", "bold", "size"), [(None, True, 11), (8, False, 8), (8, True, 8)]
+)
+def test_only_the_declared_font_properties_change(tmp_path, font_pt, bold, size) -> None:
     path = tmp_path / "out.xlsx"
-    cells = [CellPlacement(row=1, col=1, value="合計", bold=True)]
+    cells = [CellPlacement(row=1, col=1, value="合計", font_pt=font_pt, bold=bold)]
     write_xlsx(PlacementPlan(cells=cells), path)
-    font = load_workbook(path).active["A1"].font
-    assert (font.bold, font.size) == (True, 11)
+    sheet = load_workbook(path).active
+    font, default = sheet["A1"].font, sheet["Z9"].font
+    assert (font.bold, font.size) == (bold, size)
+    assert font.name is not None
+    assert (font.name, font.scheme) == (default.name, default.scheme)
 
 
 def test_border_surrounds_the_whole_merged_range(tmp_path) -> None:

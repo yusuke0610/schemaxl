@@ -7,12 +7,13 @@ PlacementPlan を受け取り、openpyxl で .xlsx を書き出す。
 
 from __future__ import annotations
 
+from copy import copy
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.pagebreak import Break
 
@@ -99,8 +100,12 @@ def _keep_as_text(target: Any) -> None:
 def _apply_style(target: Any, cell: CellPlacement) -> None:
     """plan の書式をセルへ写す。指定の無い項目には触れない。"""
     if cell.font_pt is not None or cell.bold:
-        size = cell.font_pt if cell.font_pt is not None else target.font.size
-        target.font = Font(size=size, bold=cell.bold)
+        # 新しい Font を作るとフォント名が消えるので、今の設定を写して変える。
+        font = copy(target.font)
+        font.bold = cell.bold
+        if cell.font_pt is not None:
+            font.size = cell.font_pt
+        target.font = font
     target.alignment = Alignment(horizontal=cell.align, vertical=cell.valign, wrap_text=cell.wrap)
     if cell.background is not None:
         target.fill = PatternFill("solid", fgColor=cell.background.removeprefix("#"))

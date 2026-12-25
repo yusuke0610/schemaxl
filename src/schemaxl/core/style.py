@@ -33,9 +33,10 @@ def check_align(align: Any, valign: Any) -> None:
     _check_choice(valign, get_args(VerticalAlign), "valign")
 
 
-def check_border(border: Any) -> None:
-    """罫線の指定を検査する。None は「罫線なし」。"""
-    _check_choice(border, get_args(BorderStyle), "border")
+def check_bold(bold: Any) -> None:
+    """太字の指定を検査する。"false" のような文字列が真として扱われるのを防ぐ。"""
+    if not isinstance(bold, bool):
+        raise TypeError(f"bold は True / False で指定する: {bold!r}")
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,15 @@ class HeaderStyle:
 
     def __post_init__(self) -> None:
         check_align(self.align, self.valign)
+        check_bold(self.bold)
         if self.background is not None and not (
             isinstance(self.background, str) and _COLOR.fullmatch(self.background)
         ):
             raise ValueError(f"background は '#RRGGBB' で指定する: {self.background!r}")
+
+
+def check_table_style(header_style: Any, border: Any) -> None:
+    """表全体の書式の指定を検査する。None は「指定なし」。"""
+    if header_style is not None and not isinstance(header_style, HeaderStyle):
+        raise TypeError(f"header_style は HeaderStyle で指定する: {header_style!r}")
+    _check_choice(border, get_args(BorderStyle), "border")
