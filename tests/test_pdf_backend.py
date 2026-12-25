@@ -6,13 +6,13 @@
 import builtins
 import json
 import re
-import warnings
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
 
 import pytest
+from examples.allergy_report import AllergyReport
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
@@ -32,10 +32,13 @@ from schemaxl import (
     Wrap,
     mm,
 )
-from schemaxl.core.errors import LayoutError, SchemaxlWarning
+from schemaxl.core.errors import WARNING_OVERFLOW, LayoutError, LayoutWarning, SchemaxlWarning
 from schemaxl.core.overflow import default_measure
-from schemaxl.core.plan import CellPlacement, PageBreak, PageSetup, PlacementPlan
+from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
+from tests.extreme import extreme_rows
 from tests.fontfile import build_font
+from tests.snapshot import dump_plan
+from tests.test_extreme import INFO, MealReport, TypesReport
 
 HALF = [chr(code) for code in range(0x20, 0x7F)]
 FULL = [chr(code) for code in range(0x3041, 0x30FF)] + list(
@@ -229,6 +232,22 @@ def test_pages_without_a_repeated_header_start_with_their_own_rows(pdf, tmp_path
     assert pages[0][0].y == pages[1][0].y
 
 
+def test_only_the_print_area_is_drawn(pdf, tmp_path) -> None:
+    cells = [CellPlacement(row, col, value=f"{row}-{col}") for row in (1, 2, 3) for col in (1, 2)]
+    plan = _plan(*cells, row_heights={1: 20.0, 2: 20.0, 3: 20.0}, page_breaks=[PageBreak(3)])
+
+    def texts(*area: int, **changes: Any) -> list[list[str]]:
+        changed = replace(plan, print_area=CellRange(*area), **changes)
+        return [[drawn.text for drawn in page] for page in _write(pdf, changed, tmp_path)]
+
+    assert texts(1, 1, 3, 2) == [["1-1", "1-2", "2-1", "2-2"], ["3-1", "3-2"]]
+    assert texts(1, 1, 2, 1) == [["1-1", "2-1"]]
+    assert texts(2, 2, 3, 2) == [["2-2"], ["3-2"]]
+    assert texts(2, 2, 3, 2, header_rows=1) == [["1-2", "2-2"], ["1-2", "3-2"]]
+    [[first, *_]] = _write(pdf, replace(plan, print_area=CellRange(2, 2, 2, 2)), tmp_path)
+    assert first.x == pytest.approx(MARGIN + PADDING, abs=0.01)  # 範囲の左上から詰める
+
+
 # --- 文字とフォント ---------------------------------------------------------
 
 
@@ -248,6 +267,20 @@ def test_only_the_given_fonts_are_used_and_embedded(pdf, tmp_path) -> None:
     assert fonts
     for item in fonts:
         assert "/FontFile2" in item.get_object()["/FontDescriptor"]
+
+
+def test_fonts_with_the_same_name_are_not_mixed_up(tmp_path) -> None:
+    # 書体名もファイル名も同じで、中身の違うフォント。
+    first = PdfBackend(build_font(tmp_path / "Same.ttf", {"a": 600}))
+    second = PdfBackend(build_font(tmp_path / "Same.ttf", {"a": 200, "b": 300}))
+    for pdf, text, width in ((first, "aa", 12.0), (second, "ab", 5.0)):
+        path = tmp_path / "report.pdf"
+        cell = CellPlacement(1, 1, value=text, font_pt=10.0, align="right")
+        [[drawn]] = _write(pdf, _plan(cell), tmp_path)
+        assert drawn.text == text
+        assert drawn.x == pytest.approx(MARGIN + 100.0 - PADDING - width, abs=0.01)
+        [font] = PdfReader(path).pages[0]["/Resources"]["/Font"].values()
+        assert font.get_object()["/Widths"][ord("a")] == (600 if pdf is first else 200)
 
 
 def test_a_character_without_a_glyph_is_an_error_and_nothing_is_written(pdf, tmp_path) -> None:
@@ -308,24 +341,55 @@ def test_a_plan_without_a_page_is_rejected(pdf, tmp_path) -> None:
 # --- 入りきらない文字 -------------------------------------------------------
 
 
-def test_text_that_does_not_fit_is_clipped_with_a_warning(pdf, tmp_path) -> None:
+KNOWN_OVERFLOW = LayoutWarning("", kind=WARNING_OVERFLOW, row=2, col=1)
+
+
+def test_text_the_planner_thought_would_fit_is_an_error(pdf, tmp_path) -> None:
     path = tmp_path / "report.pdf"
     fits = CellPlacement(1, 1, value="あ" * 9, font_pt=10.0)  # 100 - 余白 3 = 97pt
     wide = CellPlacement(2, 1, value="あ" * 10, font_pt=10.0)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        pdf.write(_plan(fits), path)
+    pdf.write(_plan(fits), path)
     assert "W*" not in _operators(path)
-    with pytest.warns(SchemaxlWarning, match="1 個のセル.*行 2 / 列 1.*measure"):
+    path.unlink()
+    with pytest.raises(LayoutError, match="行 2 / 列 1: .*measure") as raised:
         pdf.write(_plan(fits, wide), path)
-    assert re.search(r"100 20 re W\* n", _operators(path))  # セルの外には描かない
+    assert "あ" not in str(raised.value)
+    assert not path.exists()
+
+
+def test_text_known_not_to_fit_is_clipped_to_the_cell(pdf, tmp_path) -> None:
+    path = tmp_path / "report.pdf"
+    wide = CellPlacement(2, 1, value="あ" * 10, font_pt=10.0)
+    pdf.write(_plan(wide, warnings=[KNOWN_OVERFLOW]), path)
+    assert re.search(r"100 20 re W\* n", _operators(path))
 
 
 def test_a_number_that_does_not_fit_is_not_cut_into_another_number(pdf, tmp_path) -> None:
-    cell = CellPlacement(1, 2, value=1234567890123, value_kind="number", font_pt=10.0)
-    with pytest.warns(SchemaxlWarning):
-        [[drawn]] = _write(pdf, _plan(cell), tmp_path)
-    assert drawn.text == "#" * 11  # 57pt に入るだけ
+    number = CellPlacement(2, 1, value=12345678901234567890, value_kind="number", font_pt=10.0)
+    [[drawn]] = _write(pdf, _plan(number, warnings=[KNOWN_OVERFLOW]), tmp_path)
+    assert drawn.text == "#" * 19  # 97pt に入るだけ
+    # 「#」で置き換えるときも、フォントに無い文字は見逃さない。
+    missing = replace(number, lines=("１" * 20,))
+    with pytest.raises(ValueError, match=r"U\+FF11"):
+        _write(pdf, _plan(missing, warnings=[KNOWN_OVERFLOW]), tmp_path)
+
+
+@pytest.mark.parametrize("report", [MealReport, TypesReport, AllergyReport])
+@pytest.mark.filterwarnings("ignore::schemaxl.core.errors.SchemaxlWarning")
+def test_extreme_values_fit_when_planned_with_the_same_font(report, tmp_path) -> None:
+    rows = extreme_rows(report._row_model(), newlines=report is not AllergyReport)
+    info = INFO if report is MealReport else None
+    chars = set(dump_plan(report.plan(rows, info=info)))
+    # 既定の近似とは違う幅にする(広げると、行の高さの上限を超えるデータがある)。
+    widths = {
+        ch: int(default_measure(ch, 1000)) - ord(ch) % 3 * 100 * (ch < "\u0300")
+        for ch in chars
+        if ch >= " "
+    }
+    pdf = PdfBackend(build_font(tmp_path / f"{report.__name__}.ttf", widths))
+    report.render(
+        rows, tmp_path / "a.pdf", backend=pdf, measure=pdf.measure, info=info, strict=False
+    )
 
 
 def test_overflow_known_to_the_solver_is_not_reported_twice(pdf, tmp_path) -> None:

@@ -126,6 +126,8 @@ AllergyReport.render(rows, "report.xlsx", measure=measure)
 改ページと折り返しは `PlacementPlan` のとおりになり、開く環境によって変わらない。
 
 ```python
+from schemaxl import PdfBackend
+
 pdf = PdfBackend("fonts/ipaexg.ttf")
 AllergyReport.render(rows, "report.pdf", backend=pdf, measure=pdf.measure)
 ```
@@ -134,11 +136,12 @@ AllergyReport.render(rows, "report.pdf", backend=pdf, measure=pdf.measure)
   `.ttc` は `("fonts/msgothic.ttc", 1)` のように番号で書体を選べる。使えるのは TrueType 形式のフォント(IPAex など)で、
   OpenType の CFF 形式(Noto Sans CJK の `.otf` など)は `ValueError` になる。
 - `measure=pdf.measure` を渡すと、列幅と折り返しが描くフォントの幅で決まる。省くと既定の近似で決まるので、
-  列幅に入らない文字が出ることがある。入らない文字はセルの端で切り、`SchemaxlWarning` で知らせる
-  (数値・日付は、別の値に見えないよう `#` で埋める)。
+  列幅に入らない文字が出ることがあり、そのときは `strict` によらず `LayoutError` になる(ファイルは書き出さない)。
+- `strict=False` で見切れを承知で書き出すと、入らない文字はセルの端で切る(数値・日付は、別の値に見えないよう `#` で埋める)。
 - どのフォントにも無い文字があると `ValueError`(ファイルは書き出さない)。
 - `Table(font=...)` のフォント名は使わない。太字は、太字用の書体ではなく、同じ文字の輪郭を太らせて描く。
-- 数値や日付は `number_format` を適用した文字で描く。schemaxl が解釈できない書式では、Excel での表示と違うことがある。
+- 数値や日付は `number_format` を適用した文字で描く。書式の無い `float` は、Excel の標準表示と同じく有効 11 桁に丸まる。
+  PDF には元の値が残らないので、桁が要る列には `number_format` を指定する。
 
 ### レンダリング前の静的検証(`schemaxl check`)
 

@@ -9,17 +9,17 @@ openpyxl バックエンドと同じく、レイアウト判断は一切行わ�
 
 from __future__ import annotations
 
+import hashlib
 import os
 import unicodedata
-import warnings
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from schemaxl.backends.base import StrPath
-from schemaxl.core.errors import WARNING_OVERFLOW, SchemaxlWarning
+from schemaxl.core.errors import WARNING_OVERFLOW, LayoutError
 from schemaxl.core.overflow import DEFAULT_FONT_PT, default_measure
 from schemaxl.core.page import parse_page_text
-from schemaxl.core.plan import CellPlacement, PageSetup, PlacementPlan
+from schemaxl.core.plan import CellPlacement, CellRange, PageSetup, PlacementPlan
 from schemaxl.core.style import DEFAULT_LINE_HEIGHT, HorizontalAlign
 from schemaxl.fonts import FontSource
 
@@ -61,10 +61,13 @@ def _load_font(path: StrPath, number: int) -> Any:
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFError, TTFont
 
-    # 無いファイルは OSError にする(reportlab はフォントの誤りと区別しない)。
-    with open(path, "rb"):
-        pass
-    name = f"schemaxl:{os.path.abspath(path)}#{number}"
+    # reportlab は、名前か書体名が登録済みのものと同じだと、新しいフォントを黙って捨てる。
+    # 中身が違えば別の名前になるよう、ファイルの内容から名前を作る。
+    with open(path, "rb") as file:
+        digest = hashlib.sha256(file.read()).hexdigest()[:12]
+    name = f"schemaxl-{digest}-{number}"
+    if name in pdfmetrics.getRegisteredFontNames():
+        return pdfmetrics.getFont(name)
     try:
         font = TTFont(name, os.fspath(path), subfontIndex=number)
     except TTFError as error:
@@ -72,6 +75,7 @@ def _load_font(path: StrPath, number: int) -> Any:
             f"PDF に埋め込めないフォント: {os.fspath(path)}({error})。"
             "TrueType 形式のフォントだけを使える(OpenType の CFF 形式は使えない)"
         ) from error
+    font.face.name += f"-{digest}".encode()
     pdfmetrics.registerFont(font)
     return font
 
@@ -129,7 +133,11 @@ class PdfBackend:
         return _width(runs, font_pt) + default_measure(missing, font_pt)
 
     def write(self, plan: PlacementPlan, path: StrPath) -> None:
-        """plan を path の PDF として書き出す。1 枚のシートの、印刷される範囲だけを描く。"""
+        """plan を path の PDF として書き出す。`plan.print_area` の中だけを描く。
+
+        solver は収まると判断したのに、描くフォントでは入らない文字があれば `LayoutError`
+        (ファイルは書き出さない)。
+        """
         from reportlab.pdfgen.canvas import Canvas
 
         if plan.page is None:
@@ -143,13 +151,19 @@ class PdfBackend:
         canvas.setCreator("schemaxl")
         canvas.setTitle(plan.sheet_name or "")
         pages = _pages(plan)
-        clipped: dict[tuple[int, int], CellPlacement] = {}
+        known = {(w.row, w.col) for w in plan.warnings if w.kind == WARNING_OVERFLOW}
+        cells: dict[int, list[CellPlacement]] = {}
+        for cell in plan.cells:
+            cells.setdefault(cell.row, []).append(cell)
         for number, rows in enumerate(pages, start=1):
-            for cell in self._draw_rows(canvas, plan, page, rows):
-                clipped.setdefault((cell.row, cell.col), cell)
+            for cell in self._draw_rows(canvas, plan, page, rows, cells):
+                if (cell.row, cell.col) not in known:
+                    raise LayoutError(
+                        f"{_cell_name(cell)}: 文字が列幅に入らない。列幅を決めた文字幅の見積もりと、"
+                        "描くフォントが違う(measure= に、この PdfBackend の measure を渡す)"
+                    )
             self._draw_page_texts(canvas, page, number, len(pages))
             canvas.showPage()
-        _warn_clipped(plan, clipped)
         canvas.save()
 
     def _runs(self, text: str) -> tuple[list[_Run], str]:
@@ -196,11 +210,17 @@ class PdfBackend:
             _draw_text(canvas, runs, x, y, DEFAULT_FONT_PT)
 
     def _draw_rows(
-        self, canvas: Any, plan: PlacementPlan, page: PageSetup, rows: Sequence[int]
+        self,
+        canvas: Any,
+        plan: PlacementPlan,
+        page: PageSetup,
+        rows: Sequence[int],
+        cells: Mapping[int, Sequence[CellPlacement]],
     ) -> list[CellPlacement]:
         """1 ページぶんの行を描き、文字が入りきらなかったセルを返す。"""
         lefts, x = {}, page.margin_left_pt
-        for col in range(1, max(plan.column_widths, default=0) + 1):
+        area = _print_area(plan)
+        for col in range(area.first_col, area.last_col + 1):
             lefts[col] = x
             x += plan.column_widths[col]
         tops, y = {}, page.height_pt - page.margin_top_pt
@@ -215,8 +235,9 @@ class PdfBackend:
                 sum(plan.column_widths[cell.col + n] for n in range(cell.col_span)),
                 sum(plan.row_heights[cell.row + n] for n in range(cell.row_span)),
             )
-            for cell in plan.cells
-            if cell.row in tops
+            for row in rows
+            for cell in cells.get(row, ())
+            if cell.col in lefts
         ]
         # 隣のセルの背景が文字や罫線に重ならないよう、背景 → 文字 → 罫線の順に描く。
         for cell, left, top, width, height in placed:
@@ -253,6 +274,8 @@ class PdfBackend:
             lines = (str(cell.value),)
         else:
             return True
+        for line in lines:
+            self._checked_runs(line, _cell_name(cell))
         font_pt = cell.font_pt if cell.font_pt is not None else DEFAULT_FONT_PT
         room = width - 2 * _PADDING_PT
         fits = all(self.measure(line, font_pt) <= room + _TOLERANCE_PT for line in lines)
@@ -306,28 +329,22 @@ def _default_align(cell: CellPlacement) -> HorizontalAlign:
     return "center" if cell.value_kind == "bool" else "right"
 
 
+def _print_area(plan: PlacementPlan) -> CellRange:
+    """描く範囲。指定が無ければ、寸法の決まっている行と列のすべて。"""
+    if plan.print_area is not None:
+        return plan.print_area
+    return CellRange(1, 1, max(plan.row_heights, default=0), max(plan.column_widths, default=0))
+
+
 def _pages(plan: PlacementPlan) -> list[list[int]]:
-    """ページごとの行番号。繰り返すヘッダは、2 ページ目以降の先頭にも入れる。"""
+    """ページごとの行番号。繰り返すヘッダより下から始まるページには、先頭にヘッダを入れる。"""
     first = plan.header_first_row
     header = list(range(first, first + plan.header_rows))
     starts = {page_break.before_row for page_break in plan.page_breaks}
-    pages: list[list[int]] = [[]]
-    for row in range(1, max(plan.row_heights, default=0) + 1):
-        if row in starts:
+    area = _print_area(plan)
+    pages: list[list[int]] = []
+    for row in range(area.first_row, area.last_row + 1):
+        if row in starts or not pages:
             pages.append([*header] if header and row > header[-1] else [])
         pages[-1].append(row)
-    return pages
-
-
-def _warn_clipped(plan: PlacementPlan, clipped: dict[tuple[int, int], CellPlacement]) -> None:
-    """solver は収まると判断したのに、描くフォントでは入らなかったセルを知らせる。"""
-    known = {(w.row, w.col) for w in plan.warnings if w.kind == WARNING_OVERFLOW}
-    unexpected = [cell for place, cell in clipped.items() if place not in known]
-    if unexpected:
-        warnings.warn(
-            f"{len(unexpected)} 個のセルで、文字が列幅に入らず途中で切れた"
-            f"(最初は {_cell_name(unexpected[0])})。文字幅の見積もりと描くフォントが違う。"
-            "render の measure= に PdfBackend の measure を渡すと、列幅がフォントに合う",
-            SchemaxlWarning,
-            stacklevel=4,
-        )
+    return pages or [[]]

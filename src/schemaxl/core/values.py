@@ -184,6 +184,15 @@ def _plain_format(value: int | Decimal) -> str:
     return "0." + "0" * decimals if decimals else "0"
 
 
+def _general_drops_digits(value: int | Decimal) -> bool:
+    """正確に表示できる値なのに、「標準」表示だと下の桁が丸められるか(1234567890.12 など)。
+
+    1 / 3 のように 15 桁でも表しきれない値は、どのみち丸めるので「標準」表示のままにする。
+    """
+    plain = _format_number(_round_to_excel_digits(value), _plain_format(value))
+    return Decimal(plain) == value != Decimal(_general_number(value))
+
+
 def _number_cell(raw: float | Decimal, number_format: str | None, field_name: str) -> CellValue:
     """数値を `CellValue` へ変換する。Excel が数値として保てない値は黙って壊さない。"""
     if number_format is not None:
@@ -203,7 +212,9 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
                 else format(Decimal(raw), "f")
             )
             return CellValue(text, "text", None, text, stands_for_number=True)
-        if number_format is None and _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS:
+        if number_format is None and (
+            _integer_digits(raw) > _GENERAL_MAX_INTEGER_DIGITS or _general_drops_digits(raw)
+        ):
             number_format = _plain_format(raw)
     # Excel は 15 桁に丸めた値を表示する。999999999999999.99 は 1 桁増えて表示される。
     display = (
