@@ -19,6 +19,7 @@ direnv を使わない場合は `nix develop` に入るか、`pip install -e ".[
 pytest                       # テスト実行
 pytest tests/test_solver.py  # 単一ファイル
 pytest tests/test_solver.py::test_resolve_page_breaks_avoid_row  # 単一テスト
+pytest --update-snapshots    # tests/snapshots(配置計画)を今の出力で書き換える
 pytest --cov                 # カバレッジつき(全体 90% 未満で失敗)
 coverage report --include='*/schemaxl/core/*' --fail-under=95      # core の閾値(CI と同じ)
 coverage report --include='*/schemaxl/backends/*' --fail-under=85  # backends の閾値
@@ -40,7 +41,10 @@ ruff / mypy はマイナーまで固定している(更新は Dependabot の PR 
 一致を確かめてから Trusted Publishing で PyPI へ公開する)。
 
 テストは units / overflow / solver(I/O レス)/ backend(読み戻し)/ render(E2E)
-の各層に対応する。solver 層のテストにファイル I/O や openpyxl を持ち込まないこと。
+の各層に対応する。層をまたぐものとして、`tests/test_extreme.py` が境界の値(空文字・区切りの無い長い語など)を
+流しても紙に収まることと、`PlacementPlan` が `tests/snapshots/` から変わっていないことを確かめる。レイアウトを意図して
+変えたときは `--update-snapshots` で書き換え、差分が意図どおりかを読んでからコミットする。
+solver 層のテストにファイル I/O や openpyxl を持ち込まないこと。
 
 ## アーキテクチャ
 

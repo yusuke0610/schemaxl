@@ -28,6 +28,8 @@
 - `Layout.number_format`: Excel の表示書式の指定(#9)
 - CI でカバレッジを計測し、層ごとの閾値(core 95% / backends 85%)を課す
 - CI で sdist / wheel をビルドし `twine check` を通す
+- テストに、境界の値の自動生成と `PlacementPlan` のスナップショット(`pytest --update-snapshots`)を足した。公開 API には
+  まだしていない(#18)
 - `v*` タグの push で PyPI へ公開するリリースワークフロー(Trusted Publishing)
 - Dependabot(pip / GitHub Actions)と、`flake.lock` の週次更新ワークフロー
 - PR テンプレートと issue テンプレート(不具合報告 / 機能要望)
