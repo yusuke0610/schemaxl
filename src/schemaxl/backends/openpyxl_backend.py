@@ -33,6 +33,9 @@ PAPER_SIZE_CODES = {"Letter": 1, "A3": 8, "A4": 9, "B5": 13}
 # ヘッダ / フッタの差し込み → Excel のコード。
 _PAGE_FIELD_CODES = {"page": "&P", "pages": "&N"}
 
+# openpyxl が保存時に短いコード("&P" など)へ置き換える文字列。"&" を "&&" にしても置き換わる。
+_REWRITTEN_FIELD = re.compile(r"&\[(?:Tab|Pages?|Date|Path|Time|File|Picture)\]")
+
 # Excel が保持できるヘッダ / フッタの長さ(位置を示す "&C" などのコードを含む)。
 # 超えると、Excel がファイルを開くときに修復を求める。
 MAX_HEADER_FOOTER_LENGTH = 255
@@ -64,9 +67,16 @@ def _header_footer_code(text: str, name: str) -> str:
     check_text(text, name)
     code = ""
     for literal, field in parse_page_text(text):
-        if code.endswith("&P") and re.match(r"[+-]\d", literal):
+        if code.endswith(("&P", "&N")) and re.match(r"[+-]\d", literal):
             # Excel は "&P-1" を「ページ番号 - 1」と解釈し、違う番号を印字する。
-            raise ValueError(f"{name}: {{page}} の直後に符号と数字は書けない(空白を挟む)")
+            # "&N"(総ページ数)も同じ書式を取る。
+            raise ValueError(
+                f"{name}: {{page}} / {{pages}} の直後に符号と数字は書けない(空白を挟む)"
+            )
+        if _REWRITTEN_FIELD.search(literal):
+            raise ValueError(
+                f"{name}: &[Page] や &[Date] の形は文字として書けない(& の後ろに空白を挟む)"
+            )
         code += literal.replace("&", "&&") + (_PAGE_FIELD_CODES[field] if field else "")
     if len(code) + len("&C") > MAX_HEADER_FOOTER_LENGTH:
         raise ValueError(f"{name} が長すぎる(Excel の上限は {MAX_HEADER_FOOTER_LENGTH} 文字)")

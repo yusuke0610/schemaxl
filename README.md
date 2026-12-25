@@ -237,6 +237,8 @@ class AllergyReport(Report[AllergyRow]):
 - **ページ設定は `Page` に書く。** `A4(orientation=..., margin=...)` は `Page(size=A4, ...)` の短縮形で、
   `A3` / `B5`(JIS)/ `Letter` も同じように使える。
   ```python
+  from schemaxl import A4, Margin, Page, mm
+
   page = Page(
       size=A4,
       orientation="landscape",

@@ -10,9 +10,10 @@ from typing import Annotated
 import pytest
 from pydantic import BaseModel
 
-from schemaxl import A3, A4, B5, Fill, Layout, Letter, Margin, Page, Table, mm, pt
+from schemaxl import A3, A4, B5, Fill, Layout, Letter, Margin, Page, Table, Wrap, mm, pt
 from schemaxl.core.errors import LayoutError
 from schemaxl.core.page import parse_page_text
+from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.solver import solve
 
 
@@ -118,6 +119,40 @@ def test_text_wider_than_the_page_is_a_layout_error_without_its_content() -> Non
         _solve(A4(margin=mm(15), header="秘密" * 30))
     assert "秘密" not in str(exc.value)
     assert exc.value.overage_pt == pytest.approx(60 * 11.0 - mm(180).to_pt())
+
+
+def _long_report(page: Page, pages: int) -> PlacementPlan:
+    # 1 行が 1 ページを占めるので、行数がページ数になる。
+    class Tall(BaseModel):
+        note: Annotated[str, Layout(header="備考", width=Fill, overflow=Wrap())]
+
+    table = Table(bind=Tall, repeat_header=False)
+    rows = [{"note": "\n".join("あ" * 26)}] * pages
+    return solve(page, table, rows)
+
+
+def test_page_numbers_are_measured_with_their_real_digits() -> None:
+    # 印字可能幅は約 510.2pt。"a" 89 文字(489.5pt)に、3 桁なら入り、4 桁なら入らない。
+    page = A4(margin=mm(15), footer="a" * 89 + "{pages}")
+    assert len(_long_report(page, 999).page_breaks) == 998
+    with pytest.raises(LayoutError, match="footer の幅"):
+        _long_report(page, 1000)
+
+
+def test_a_short_report_still_reserves_three_digits() -> None:
+    # 行数が増えただけで失敗しないよう、少ないページ数でも 3 桁ぶんを見込む。
+    with pytest.raises(LayoutError, match="footer の幅"):
+        _solve(A4(margin=mm(15), footer="a" * 91 + "{pages}"))
+
+
+def test_page_numbers_are_measured_with_the_widest_digit() -> None:
+    def measure(text: str, font_pt: float) -> float:
+        return sum(20.0 if char == "4" else 1.0 for char in text)
+
+    page = A4(margin=Margin(top=mm(20), bottom=mm(20), left=mm(90), right=mm(105)), footer="{page}")
+    table = Table(bind=Row)
+    with pytest.raises(LayoutError, match="footer の幅"):
+        solve(page, table, [], measure=measure)
 
 
 def test_page_text_is_split_into_literals_and_fields() -> None:

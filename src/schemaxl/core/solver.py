@@ -56,7 +56,12 @@ _TOLERANCE_PT = 1e-6
 
 
 def _page_text_margin_pt(
-    text: str | None, name: str, edge_pt: float, printable_width: float, measure: TextMeasurer
+    text: str | None,
+    name: str,
+    edge_pt: float,
+    printable_width: float,
+    page_count: int,
+    measure: TextMeasurer,
 ) -> float:
     """ヘッダ / フッタの文字を余白の中央に置くための、用紙の端からの距離 pt。
 
@@ -65,9 +70,12 @@ def _page_text_margin_pt(
     """
     if not text:
         return 0.0
-    # 差し込みは 3 桁のページ番号とみなす(1000 ページを超える帳票では少し足りない)。
+    # 差し込みは、いちばん幅の広い数字を総ページ数の桁数だけ並べて測る。行数が少し増えただけで
+    # 失敗しないよう、少なくとも 3 桁ぶんは見込む。
+    widest = max("0123456789", key=lambda digit: measure(digit, DEFAULT_FONT_PT))
+    number = widest * max(len(str(page_count)), 3)
     shown = "".join(
-        literal + ("999" if field is not None else "") for literal, field in parse_page_text(text)
+        literal + (number if field is not None else "") for literal, field in parse_page_text(text)
     )
     height_pt = DEFAULT_FONT_PT * DEFAULT_LINE_HEIGHT
     if height_pt > edge_pt + _TOLERANCE_PT:
@@ -84,7 +92,7 @@ def _page_text_margin_pt(
     return (edge_pt - height_pt) / 2
 
 
-def _page_setup(page: Page, measure: TextMeasurer) -> PageSetup:
+def _page_setup(page: Page, page_count: int, measure: TextMeasurer) -> PageSetup:
     """ページ設定を backend 非依存の純データへ写す。
 
     改ページ位置はここで決めた用紙・余白を前提に計算されている。同じ値を必ず
@@ -107,10 +115,10 @@ def _page_setup(page: Page, measure: TextMeasurer) -> PageSetup:
         header=page.header,
         footer=page.footer,
         header_margin_pt=_page_text_margin_pt(
-            page.header, "header", top_pt, printable_width, measure
+            page.header, "header", top_pt, printable_width, page_count, measure
         ),
         footer_margin_pt=_page_text_margin_pt(
-            page.footer, "footer", bottom_pt, printable_width, measure
+            page.footer, "footer", bottom_pt, printable_width, page_count, measure
         ),
     )
 
@@ -512,7 +520,7 @@ def solve(
 
     plan = PlacementPlan(
         header_rows=1 if table.repeat_header else 0,
-        page=_page_setup(page, measure),
+        page=_page_setup(page, len(data_breaks) + 1, measure),
         sheet_name=sheet_name,
     )
 

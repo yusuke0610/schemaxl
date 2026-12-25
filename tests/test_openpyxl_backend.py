@@ -390,7 +390,7 @@ def test_page_numbers_become_excel_codes(tmp_path) -> None:
     assert ws.page_margins.footer == pytest.approx(9.0 / 72)
 
 
-@pytest.mark.parametrize("text", ["{page}-1", "{page}+10"])
+@pytest.mark.parametrize("text", ["{page}-1", "{page}+10", "{pages}-1", "{page} / {pages}+1"])
 def test_a_page_number_excel_would_calculate_is_rejected(tmp_path, text) -> None:
     # Excel は "&P-1" を「ページ番号 - 1」として印字する。
     with pytest.raises(ValueError, match="footer"):
@@ -399,6 +399,21 @@ def test_a_page_number_excel_would_calculate_is_rejected(tmp_path, text) -> None
 
 def test_a_dash_between_page_and_total_is_allowed(tmp_path) -> None:
     assert _write_footer(tmp_path / "out.xlsx", "{page}-{pages}").oddFooter.center.text == "&P-&N"
+
+
+@pytest.mark.parametrize(
+    "name", ["Page", "Pages", "Date", "Time", "File", "Path", "Tab", "Picture"]
+)
+def test_text_openpyxl_would_turn_into_a_code_is_rejected(tmp_path, name) -> None:
+    # openpyxl は保存時に "&[Date]" を "&D" へ置き換えるので、文字のまま残せない。
+    with pytest.raises(ValueError, match=r"footer: .*&\["):
+        _write_footer(tmp_path / "out.xlsx", f"社外秘 &[{name}]")
+
+
+@pytest.mark.parametrize("text", ["& [Page]", "[Page]", "&[page]", "&[Other]"])
+def test_other_brackets_are_kept_as_text(tmp_path, text) -> None:
+    ws = _write_footer(tmp_path / "out.xlsx", text)
+    assert ws.oddFooter.center.text == text.replace("&", "&&")
 
 
 def test_a_footer_longer_than_excel_can_store_is_rejected(tmp_path) -> None:
