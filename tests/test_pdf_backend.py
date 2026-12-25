@@ -36,9 +36,9 @@ from schemaxl import (
 from schemaxl.core.errors import WARNING_OVERFLOW, LayoutError, LayoutWarning, SchemaxlWarning
 from schemaxl.core.overflow import default_measure
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
-from tests.extreme import extreme_rows
+from schemaxl.testing import extreme_rows
+from schemaxl.testing._snapshot import dump_plan
 from tests.fontfile import build_font
-from tests.snapshot import dump_plan
 from tests.test_extreme import INFO, MealReport, TypesReport
 
 HALF = [chr(code) for code in range(0x20, 0x7F)]

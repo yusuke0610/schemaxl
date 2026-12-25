@@ -216,6 +216,52 @@ print(result)
 - 表示に**セルの値は載せない**。値が文面に混ざりうる検証エラーは、種類の名前だけを載せる。
 - `info` は 1 件だけなので集計せず、誤りがあれば `render` と同じ例外になる。
 
+### 帳票のテスト(`schemaxl.testing`)
+
+利用する側の帳票のテストに使う部品。pytest は `schemaxl` に付いてこないので、別に入れておく。
+
+```python
+# conftest.py(テストの一番上のフォルダ)
+pytest_plugins = ["schemaxl.testing.pytest_plugin"]
+```
+
+```python
+from schemaxl import profile
+from schemaxl.testing import extreme_rows
+
+# allergens は件数の上限を宣言していないので、現実にありうる値を渡す。
+ROWS = extreme_rows(AllergyRow, values={"allergens": [[], ["卵"], ["卵", "乳", "小麦", "えび", "かに"]]})
+
+def test_extreme_values_fit():
+    result = profile(AllergyReport, ROWS)
+    assert result.ok, str(result)
+
+def test_layout_does_not_change(plan_snapshot):
+    plan_snapshot(AllergyReport.plan(ROWS))
+```
+
+**`extreme_rows(行モデル)`** は、宣言から境界の値を並べた行を作る。上限いっぱいの文字列(全角・半角・絵文字・空白だけ)、
+空文字、区切りの無い長い語、数値の範囲や桁数の端、選択肢のすべて、などが入る。`schemaxl check` が見るのは
+「最も幅の広い値」だけなので、それ以外の値での崩れを見つけられる。
+
+- 宣言から作れない列(`pattern`・独自の検証・対応していない型)や、上限を宣言していない列は、使う値を
+  `values={"フィールド名": [値, ...]}` で渡す。
+- `max_length` の無い `str` は 40 文字まで、要素数の上限の無い `list` は 10 要素強とみなす。
+- 改行を含む文字列は、`newlines=True` のときだけ入れる(`Wrap` の列では行が高くなりすぎ、1 ページに入らないことが多い)。
+
+**`plan_snapshot(計画)`** は、配置計画(列幅・行の高さ・改ページ・セルの値と書式)を保存済みのものと突き合わせる。
+違いはセル単位の差分で表示する。xlsx は書かないので速く、バイナリを比べることもない。
+
+```bash
+pytest --update-snapshots    # 保存する・書き換える。差分が意図どおりかを読んでからコミットする
+```
+
+- 保存先はテストの隣の `snapshots/<テストのファイル名>/<テスト名>.json`。1 つのテストで何度も使うときは
+  `plan_snapshot(plan, "名前")` と名前を付ける。使わなくなったファイルは自動では消えない。
+- 書き換えは 1 つのプロセスで行う(pytest-xdist を使っているなら `-n 0` を付ける)。突き合わせは並列でもよい。
+- **セルの値もそのまま保存する。** 実データではなく、`extreme_rows` やテスト用の値を使う。
+- schemaxl の版を上げると、レイアウトの改善で差分が出ることがある。
+
 ### 帳票仕様書の生成(`schemaxl docs`)
 
 宣言から、レビューや引き継ぎに使える仕様書(Markdown)を作る。コードから作るので、実装と食い違わない。
@@ -475,10 +521,11 @@ schemaxl/
 │       │   ├── style.py            # HeaderStyle と配置・罫線・背景色の指定
 │       │   ├── solver.py           # 制約解決(列幅・行高・改ページ)※純粋関数群
 │       │   └── plan.py             # 配置計画の中間表現(PlacementPlan)
-│       └── backends/
-│           ├── __init__.py
-│           ├── openpyxl_backend.py # PlacementPlan → xlsx 書き出し
-│           └── pdf_backend.py      # PlacementPlan → PDF 書き出し(optional extra)
+│       ├── backends/
+│       │   ├── __init__.py
+│       │   ├── openpyxl_backend.py # PlacementPlan → xlsx 書き出し
+│       │   └── pdf_backend.py      # PlacementPlan → PDF 書き出し(optional extra)
+│       └── testing/                # 帳票のテスト用の部品(極端な値の行・配置計画のスナップショット)
 ├── tests/
 │   ├── __init__.py
 │   ├── test_units.py               # 単位変換
@@ -529,7 +576,7 @@ pip install -e ".[dev]"
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
 - [x] データプロファイリング: `schemaxl.profile`(実データの制約違反と見切れを、書き出す前にまとめて検出)(#18)
 - [ ] DB の `varchar(n)` と `max_length` の突き合わせ(#18)
-- [ ] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援(#18)
+- [x] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援: `schemaxl.testing`(#18)
 - [x] 帳票仕様書(Markdown)の自動生成: `schemaxl docs`(#19)
 - [x] PDF バックエンド: `PdfBackend`(#17)
 

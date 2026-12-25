@@ -10,6 +10,9 @@
 
 ### Added
 
+- `schemaxl.testing`: 利用する側の帳票のテスト用の部品。`extreme_rows(行モデル)` が宣言から境界の値の行を作り、
+  pytest の fixture `plan_snapshot` が配置計画を保存済みのものと突き合わせる。fixture は `conftest.py` で
+  `schemaxl.testing.pytest_plugin` を指定したときだけ有効になる(#18)
 - 表の前後のブロック: `Report.body` に `Text` / `KeyValue` / `Spacer` と `Table` を並べると、上から順に積む。
   `KeyValue` の値は `render(..., info={...})` で渡す(#16)
 - 合計行: `Layout(total="sum")` と `Table(total_label=...)`(#16)
@@ -37,8 +40,6 @@
 - `Layout.number_format`: Excel の表示書式の指定(#9)
 - CI でカバレッジを計測し、層ごとの閾値(core 95% / backends 85%)を課す
 - CI で sdist / wheel をビルドし `twine check` を通す
-- テストに、境界の値の自動生成と `PlacementPlan` のスナップショット(`pytest --update-snapshots`)を足した。公開 API には
-  まだしていない(#18)
 - `v*` タグの push で PyPI へ公開するリリースワークフロー(Trusted Publishing)
 - Dependabot(pip / GitHub Actions)と、`flake.lock` の週次更新ワークフロー
 - PR テンプレートと issue テンプレート(不具合報告 / 機能要望)
