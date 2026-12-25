@@ -43,6 +43,28 @@ def test_a_report_that_always_fits_has_no_findings() -> None:
     assert check(Ok) == []
 
 
+def test_narrow_margins_are_a_warning_even_when_the_layout_cannot_be_solved() -> None:
+    class Row(BaseModel):
+        name: Annotated[str, Field(max_length=10), Layout(header="名", width=Fill, overflow=Wrap())]
+
+    class TooWide(BaseModel):
+        name: Annotated[str, Field(max_length=100), Layout(header="名")]
+
+    class NoMargin(Report[Row]):
+        page = A4()
+        body = Table()
+
+    class Unsolvable(Report[TooWide]):
+        page = A4()
+        body = Table()
+
+    [finding] = check(NoMargin)
+    assert finding.kind == "narrow_margin"
+    assert not finding.message.startswith("最悪ケース")  # 行データによらない
+    assert not is_error(finding)
+    assert kinds(Unsolvable) == ["narrow_margin", "layout_error"]
+
+
 def test_shrink_that_cannot_fit_max_length_is_an_error() -> None:
     # 全角 30 文字は min_pt=8 まで縮めても 20mm に収まらない(データ不要で確定する)。
     class Row(BaseModel):

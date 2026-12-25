@@ -29,6 +29,7 @@ from pydantic import TypeAdapter
 
 from schemaxl.core.errors import (
     WARNING_LAYOUT_ERROR,
+    WARNING_NARROW_MARGIN,
     WARNING_NO_LAYOUT,
     WARNING_OVERFLOW,
     WARNING_UNBOUNDED,
@@ -278,7 +279,7 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     `measure` は `render` と同じ文字幅計測器(未指定なら `default_measure`)。
     最悪ケースは「max_length いっぱいまで、その計測器で最も幅の広い文字で埋めた行」など
     (日付や Literal は取りうる値から選ぶ)。検出結果は行モデルの宣言順
-    (Layout なし → 列ごとの上限なし → solver の判定)に並ぶ。
+    (ページの余白 → Layout なし → 列ごとの上限なし → solver の判定)に並ぶ。
 
     独自の `measure` を渡す場合、「最も幅の広い文字」は代表的な全角・半角・絵文字の中から
     選ぶ。それらより広く測る文字があると、その文字だけで埋めた値までは保証しない。
@@ -303,6 +304,7 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
     from schemaxl.core.solver import (
         BlockWidths,
         key_value_labels,
+        narrow_margin_warnings,
         resolve_column_widths,
         resolve_key_value_heights,
         resolve_row_heights,
@@ -314,7 +316,9 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
     body = report._bound_body()
     model = report._row_model()
     columns = columns_of(model)
-    candidates, findings = _candidates(model, columns, measure)
+    candidates, column_findings = _candidates(model, columns, measure)
+    # レイアウトが解けない場合も知らせるため、solve の結果からではなく先に調べる。
+    findings = narrow_margin_warnings(report.page) + column_findings
     block = body.key_value
     items = key_value_columns(block) if block is not None else []
     item_candidates: dict[str, list[Any]] = {}
@@ -384,7 +388,12 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
         return WorstCase(findings, None, complete)
 
     header_row = plans[0].header_first_row
-    warnings = [warning for plan in plans for warning in plan.warnings]
+    warnings = [
+        warning
+        for plan in plans
+        for warning in plan.warnings
+        if warning.kind != WARNING_NARROW_MARGIN
+    ]
     return WorstCase(
         findings + _summarize(warnings, header_row),
         (plans[0].row_heights[header_row], max(row_heights.values())),
