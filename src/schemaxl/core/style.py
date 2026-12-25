@@ -17,6 +17,8 @@ from schemaxl.core.values import check_text
 HorizontalAlign = Literal["left", "center", "right"]
 VerticalAlign = Literal["top", "center", "bottom"]
 BorderStyle = Literal["hair", "thin", "medium"]
+# 合計行に書く値の求め方。
+Total = Literal["sum"]
 
 # 縦位置の既定。折り返した列と 1 行の列が並んだとき、読み始めの高さを揃える。
 DEFAULT_VALIGN: VerticalAlign = "top"
@@ -48,6 +50,11 @@ def check_bold(bold: Any) -> None:
     """太字の指定を検査する。"false" のような文字列が真として扱われるのを防ぐ。"""
     if not isinstance(bold, bool):
         raise TypeError(f"bold は True / False で指定する: {bold!r}")
+
+
+def check_total(total: Any) -> None:
+    """合計行の指定を検査する。None は「指定なし」。"""
+    _check_choice(total, get_args(Total), "total")
 
 
 def check_line_height(line_height: Any) -> None:

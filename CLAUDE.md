@@ -66,7 +66,8 @@ Pydantic モデル(単一の真実)
 
 | 層 | モジュール | 役割 |
 | --- | --- | --- |
-| モデル | `core/model.py` | `Layout` メタデータ、`Report` / `Table`、`Auto` / `Fill`、`render` エントリ |
+| モデル | `core/model.py` | `Layout` メタデータ、`Report` / `Table`、`parse_body`(`body` を表とその前後に分ける)、`Auto` / `Fill`、`render` エントリ |
+| ブロック | `core/block.py` | 表の前後に置く `Text` / `KeyValue` / `Spacer` の宣言。`Table` は `core/model.py` |
 | ページ | `core/page.py` | `Page` / `Margin`、用紙 `PaperSize`(`A4` 等)、ヘッダ / フッタの差し込みの解釈 |
 | 単位 | `core/units.py` | `mm` / `pt` → `Length` 値オブジェクト(内部基準単位は pt 予定) |
 | overflow | `core/overflow.py` | `Wrap` / `Shrink` と、クラス参照→インスタンスの `normalize` |
@@ -91,6 +92,9 @@ Pydantic モデル(単一の真実)
 - **`render` の入力契約**(`core/model.py` の `RowInput`):dict のリスト(キー→フィールド名)
   か、Sequence のリスト(モデルのフィールド宣言順で位置マップ。`duckdb.fetchall()` 由来の
   タプル列がこれ)。どちらも内部で行モデルへ変換し Pydantic 検証を通してからレンダリングする。
+- **シートの行は上から「表の前のブロック → ヘッダ → データ → 合計 → 表の後のブロック」。** ヘッダは
+  1 行目とは限らない(`PlacementPlan.header_first_row`)。表は 1 帳票に 1 つだけで、列幅は表が決める。
+  表の前のブロックは最初のデータ行と同じページに置く。
 - **overflow は「収まらないとき」の戦略。** `Wrap()`(折り返して行高を伸ばす)/
   `Shrink(min_pt=...)`(フォント縮小、下限あり)。引数なし戦略はクラス参照でも受け付け、
   `overflow.normalize` で必ずインスタンスへ正規化してから solver が参照する。

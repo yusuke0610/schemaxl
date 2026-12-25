@@ -22,10 +22,11 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Callable
+import string
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from decimal import ROUND_HALF_UP, Context, Decimal
+from decimal import MAX_EMAX, MIN_EMIN, ROUND_HALF_UP, Context, Decimal
 from typing import Any, Literal
 
 # plan に載せる値の型。いずれも JSON がそのまま表せる。
@@ -245,6 +246,43 @@ def check_text(text: str, name: str) -> None:
             f"{name}: Excel に書けない文字(U+{ord(found.group()):04X})を"
             f" {found.start() + 1} 文字目に含む"
         )
+
+
+def parse_template(text: str, fields: Mapping[str, str]) -> list[tuple[str, str | None]]:
+    """差し込みのある文字列を「文字、その後ろの差し込み」の並びに分ける。
+
+    `"{page} / {pages}"` → `[("", "page"), (" / ", "pages")]`。波かっこそのものは `{{` / `}}`。
+    `fields` は使える差し込みと、その説明(文面に使う)。
+    """
+    try:
+        parts = list(string.Formatter().parse(text))
+    except ValueError as error:
+        raise ValueError("波かっこの対応が取れていない(文字として書くなら {{ / }})") from error
+    parsed: list[tuple[str, str | None]] = []
+    for literal, name, spec, conversion in parts:
+        if name is not None and (name not in fields or spec or conversion):
+            allowed = " と ".join(f"{{{field}}}({meaning})" for field, meaning in fields.items())
+            raise ValueError(f"差し込めるのは {allowed} だけ")
+        parsed.append((literal, name))
+    return parsed
+
+
+def total_of(values: Sequence[Any], field_name: str) -> int | float | Decimal:
+    """列の値の合計。None は数えず、1 つも無ければ 0。
+
+    小数は 10 進で足す(2 進のまま足すと 0.1 + 0.2 が 0.30000000000000004 になる)。
+    """
+    numbers = [value for value in values if value is not None]
+    if any(isinstance(n, bool) or not isinstance(n, (int, float, Decimal)) for n in numbers):
+        raise ValueError(f"{field_name}: total は数値の列だけに指定できる")
+    if all(isinstance(number, int) for number in numbers):
+        return sum(numbers)
+    # Excel の数値の範囲(E-308〜E+307)を足しても桁が落ちない精度。
+    context = Context(prec=1000, Emax=MAX_EMAX, Emin=MIN_EMIN)
+    total = Decimal(0)
+    for number in numbers:
+        total = context.add(total, _to_decimal(number))
+    return total if any(isinstance(n, Decimal) for n in numbers) else float(total)
 
 
 def _text_cell(text: str, field_name: str) -> CellValue:

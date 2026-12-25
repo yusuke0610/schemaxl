@@ -4,7 +4,7 @@
 
 **Pydantic モデルを単一の真実(Single Source of Truth)として、Excel 帳票を宣言的に生成する Python ライブラリ。**
 
-> **ステータス: MVP (v0.1) 実装済み・pre-alpha.** 単一テーブルの帳票を、列幅・行高・改ページを解決したうえで xlsx へ書き出せます(スコープは [Roadmap](#roadmap) を参照)。API は今後変わる可能性があります。
+> **ステータス: MVP (v0.1) 実装済み・pre-alpha.** 表と、その前後の表題・項目・注記を、列幅・行高・改ページを解決したうえで xlsx へ書き出せます(スコープは [Roadmap](#roadmap) を参照)。API は今後変わる可能性があります。
 
 ---
 
@@ -284,6 +284,54 @@ class AllergyReport(Report[AllergyRow]):
 - 長さは `mm(...)` / `pt(...)` で指定する(内部基準単位は pt)。
 - **行モデルは `Report[AllergyRow]` のジェネリクスから推論される**ため、`Table(bind=...)` は省略できる(同じ情報を 2 回書かない)。明示したい場合は `Table(bind=AllergyRow)` も可。
 
+### 表題・項目・合計・注記を置く
+
+`body` をリストにすると、`Table` の前後にブロックを上から順に積める。
+
+```python
+from datetime import date
+from schemaxl import A4, KeyValue, Layout, Report, Spacer, Table, Text, mm
+
+class Info(BaseModel):
+    issued: Annotated[date, Layout(header="発行日", number_format="yyyy/m/d")]
+    target: Annotated[str, Field(max_length=20), Layout(header="対象")]
+
+class MealRow(BaseModel):
+    name: Annotated[str, Field(max_length=30), Layout(header="児童名")]
+    meals: Annotated[int, Layout(header="食数", total="sum")]
+
+class MealReport(Report[MealRow]):
+    page = A4(margin=mm(15))
+    body = [
+        Text("給食の一覧", font_pt=16, bold=True, align="center"),
+        KeyValue(Info),
+        Spacer(mm(5)),
+        Table(total_label="合計"),
+        Text("計 {count} 名"),
+        Text("※ 除去食の詳細は別紙参照"),
+    ]
+
+MealReport.render(rows, "report.xlsx", info={"issued": date(2026, 9, 11), "target": "3年生"})
+```
+
+- `Table` は 1 つの帳票に 1 つだけ、`KeyValue` は 1 つまで。`body = Table()` と書いてもよい。
+  リストの代わりにタプルでもよい。
+- 表が用紙より狭いとき、表の幅に入りきらない文字や値だけは、表の右の空いた所まで使う。
+- `Text` … 表の幅いっぱいに書く文字。入りきらなければ折り返す。`{count}` はデータの行数になる
+  (波かっこそのものは `{{` / `}}`)。
+- `KeyValue(Info)` … 項目名と値を 1 行ずつ書く。`Layout.header` が項目名で、1 列目に入る(`Auto` の 1 列目は
+  項目名のぶんも広がる)。値は残りの列を結合したセルに書く。値は `info=` で渡し、
+  行と同じく dict でも宣言順の並びでもよい。`overflow` を省くと折り返す。`width` と `total` は指定できない。
+- `Spacer(mm(5))` … 空き。
+- `Layout(total="sum")` … 表の最後に合計行を足し、その列の合計を書く。Excel の数式ではなく計算済みの値で、
+  `None` は数えない。`Table(total_label="合計")` は合計行の 1 列目に書く見出し。
+- **表の前のブロックは、見出しと最初のデータ行と同じページに置く。** 入りきらなければ `LayoutError`。
+  合計行と表の後のブロックは、入りきらなければ次のページへ送る。
+- `repeat_header=True` のとき、表の後のブロックだけが載るページにも表の見出しが出る(Excel の印刷タイトルは
+  ページごとに切り替えられない)。
+- フォント名と行の高さは、`Table(font=..., line_height=...)` の指定がブロックにも効く。
+- `schemaxl check` は `KeyValue` の項目も最悪ケースで検証する。合計は件数しだいで桁が増えるので、対象外。
+
 ## アーキテクチャ
 
 schemaxl は「制約を解く純粋関数」と「紙に書き出す副作用」を明確に分離します。
@@ -298,6 +346,7 @@ Pydantic モデル(単一の真実)
 | 層 | モジュール | 役割 |
 | --- | --- | --- |
 | モデル | `core/model.py` | `Layout` メタデータ、`Report` / `Table` 定義 |
+| ブロック | `core/block.py` | 表の前後に置く `Text` / `KeyValue` / `Spacer` の宣言 |
 | ページ設定 | `core/page.py` | `Page` / `Margin` と用紙(`A4` / `A3` / `B5` / `Letter`) |
 | 単位 | `core/units.py` | `mm`, `pt` などの単位型 |
 | overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
@@ -323,12 +372,13 @@ schemaxl/
 ├── .gitignore
 ├── src/
 │   └── schemaxl/
-│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, FontMetricsMeasurer, Page, Margin, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── __init__.py             # 公開 API を re-export (Report, Table, Text, KeyValue, Spacer, Layout, HeaderStyle, FontMetricsMeasurer, Page, Margin, A4, Auto, Fill, Wrap, Shrink, mm, pt)
 │       ├── fonts.py                # 実フォントの幅で測る FontMetricsMeasurer(optional extra)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
 │       │   ├── __init__.py
 │       │   ├── model.py            # Layout メタデータ、Report / Table 定義、render
+│       │   ├── block.py            # 表の前後に置く Text / KeyValue / Spacer
 │       │   ├── page.py             # Page / Margin と用紙(A4 / A3 / B5 / Letter)
 │       │   ├── errors.py           # LayoutError 等の例外
 │       │   ├── units.py            # mm, pt などの単位型
@@ -343,6 +393,7 @@ schemaxl/
 │   ├── __init__.py
 │   ├── test_units.py               # 単位変換
 │   ├── test_overflow.py            # overflow 戦略
+│   ├── test_block.py               # 表の前後のブロックと合計行(I/O なし)
 │   ├── test_page.py                # ページ設定(I/O なし)
 │   ├── test_solver.py              # 制約解決(I/O なし)
 │   ├── test_openpyxl_backend.py    # xlsx の書き出しと読み戻し
@@ -380,7 +431,8 @@ pip install -e ".[dev]"
 - [x] 書式の宣言: 配置・太字・背景色・罫線(#10)・フォント名(#13)
 - [x] ページ設定: 用紙(A3 / A4 / B5 / Letter)・辺ごとの余白・ヘッダ / フッタとページ番号(#11)
 - [x] 実フォントによる文字幅の計測: `FontMetricsMeasurer`(#13)
-- [ ] `Block` のネスト・複数ブロック配置(Sheet → Block → Item 階層)(#16)
+- [x] 表の前後のブロック(`Text` / `KeyValue` / `Spacer`)と合計行(#16)
+- [ ] 1 つの帳票に複数の表を置く・ブロックの入れ子
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
 - [ ] データプロファイリング(実データ / DB スキーマから制約違反を事前検出しレポート)(#18)

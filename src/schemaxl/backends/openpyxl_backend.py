@@ -217,7 +217,8 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
 
     # 印刷タイトル行(各ページ先頭でヘッダを繰り返す)。
     if plan.header_rows > 0:
-        worksheet.print_title_rows = f"1:{plan.header_rows}"
+        first = plan.header_first_row
+        worksheet.print_title_rows = f"{first}:{first + plan.header_rows - 1}"
 
     if plan.print_area is not None:
         worksheet.print_area = _a1_range(plan.print_area)
