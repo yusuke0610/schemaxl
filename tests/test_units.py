@@ -13,6 +13,8 @@ import pytest
 
 from schemaxl.core.units import (
     PT_PER_COLUMN_WIDTH_UNIT,
+    column_to_content_width,
+    content_to_column_width,
     mm,
     pt,
     pt_to_excel_column_width,
@@ -55,6 +57,35 @@ def test_column_width_uses_the_shared_conversion_constant() -> None:
 def test_column_width_conversion_constant_is_defined_once_and_positive() -> None:
     # マジックナンバー禁止。係数は 1 箇所の定数として存在し、正の値。
     assert PT_PER_COLUMN_WIDTH_UNIT > 0
+
+
+def test_content_width_is_the_narrowest_rendering_minus_the_padding() -> None:
+    # 10 単位の列は画面で 70px。左右の余白と枠線の 5px を除いた 65px に文字を置ける。
+    column_pt = 10 * PT_PER_COLUMN_WIDTH_UNIT
+    assert column_to_content_width(column_pt) == pytest.approx(65 * 72 / 96)
+    assert content_to_column_width(65 * 72 / 96) == pytest.approx(column_pt)
+
+
+def test_a_column_narrower_than_the_padding_has_no_room_for_text() -> None:
+    assert column_to_content_width(2.0) == 0.0
+
+
+@pytest.mark.parametrize("content_pt", [0.1, 11.0, 55.0, 55.2, 440.0])
+def test_a_column_sized_for_a_text_has_room_for_it_after_pixel_rounding(content_pt) -> None:
+    column_pt = content_to_column_width(content_pt)
+    # Excel の画面では列幅の px が切り捨てられる。余白 5px を除いても文字が入ること。
+    column_px = math.floor(column_pt / PT_PER_COLUMN_WIDTH_UNIT * 7 + 1e-6)
+    assert (column_px - 5) * 72 / 96 >= content_pt - 1e-6
+    assert column_to_content_width(column_pt) >= content_pt - 1e-6
+    # 1px 狭い列には入らない(必要以上に広げていない)。
+    narrower_pt = (column_px - 1) / 7 * PT_PER_COLUMN_WIDTH_UNIT
+    assert column_to_content_width(narrower_pt) < content_pt
+
+
+def test_a_fraction_of_a_pixel_gives_no_room_for_text() -> None:
+    # 78.34px の列は画面で 78px になり、文字を置けるのは 73px = 54.75pt。
+    column_pt = 78.34 / 7 * PT_PER_COLUMN_WIDTH_UNIT
+    assert column_to_content_width(column_pt) == pytest.approx(54.75)
 
 
 # --- 値域 ----------------------------------------------------------------

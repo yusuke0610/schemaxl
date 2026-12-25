@@ -65,6 +65,8 @@ def test_wrap_is_stable_even_when_one_char_exceeds_width() -> None:
     # 1 文字が幅を超えても無限ループせず、1 文字 1 行で確定する。
     r = fit("あい", width_pt=5, strategy=Wrap(), base_font_pt=10, measure=char_count_measure)
     assert r.lines == ("あ", "い")
+    # 収まってはいないので、黙って通さない。
+    assert len(r.warnings) == 1
 
 
 # --- Shrink: フォントを縮めて 1 行に収める。min_pt が下限 -----------------

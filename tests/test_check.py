@@ -188,7 +188,7 @@ def test_fields_without_layout_are_reported() -> None:
 
 def test_non_text_columns_are_not_worst_cased() -> None:
     class Row(BaseModel):
-        qty: Annotated[int, Layout(header="数量", width=Auto(max=mm(5)), overflow=Wrap())]
+        qty: Annotated[int, Layout(header="数量", width=Auto(max=mm(8)), overflow=Wrap())]
 
     class Numbers(Report[Row]):
         page = PAGE
