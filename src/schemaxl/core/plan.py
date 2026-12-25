@@ -95,7 +95,8 @@ class PlacementPlan:
     """1 冊分の帳票の配置計画。
 
     solver の出力。backend はこれを読んで物理ファイルへ書き出す。
-    座標は 1 始まりのシート行 / 列。幅は Excel 列幅単位、高さは pt(Excel 行高単位)。
+    座標は 1 始まりのシート行 / 列。長さはすべて pt。Excel の列幅単位のような
+    出力先に固有の単位へは、backend が変換する。
     `dataclasses.asdict` + `json.dumps` で直列化可能な純データに保つ。
     """
 

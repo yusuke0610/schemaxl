@@ -54,8 +54,6 @@ from schemaxl.core.units import (
     MAX_ROW_HEIGHT_PT,
     column_to_content_width,
     content_to_column_width,
-    pt_to_excel_column_width,
-    pt_to_excel_row_height,
 )
 from schemaxl.core.values import CellValue
 
@@ -915,20 +913,17 @@ def solve(
         page=_page_setup(page, len(breaks) + 1, measure),
         sheet_name=sheet_name,
         page_breaks=[PageBreak(before_row=first_data_row + n) for n in breaks],
-        column_widths={
-            column.index + 1: pt_to_excel_column_width(width)
-            for column, width in zip(columns, widths)
-        },
+        column_widths={column.index + 1: width for column, width in zip(columns, widths)},
     )
     sheet = [*before, header, *below]
     for sheet_row, placed in enumerate(sheet, start=1):
         plan.cells.extend(placed.cells)
         plan.warnings.extend(placed.warnings)
-        plan.row_heights[sheet_row] = pt_to_excel_row_height(placed.height_pt)
+        plan.row_heights[sheet_row] = placed.height_pt
 
     last_col = max((cell.col + cell.col_span - 1 for cell in plan.cells), default=0)
     if last_col > len(columns):
-        plan.column_widths[last_col] = pt_to_excel_column_width(block_widths.spare_pt)
+        plan.column_widths[last_col] = block_widths.spare_pt
     # 印刷範囲はすべての行 × 使っている列。列が無ければ指定しない。
     if columns:
         plan.print_area = CellRange(

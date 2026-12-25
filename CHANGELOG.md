@@ -36,6 +36,9 @@
 
 ### Changed
 
+- `PlacementPlan.column_widths` を Excel の列幅単位から pt に変えた。plan の長さはすべて pt になり、Excel の単位へは
+  openpyxl バックエンドが変換する。書き出される xlsx は変わらない。plan を直接読み書きしているコードと、自作の
+  `Backend` は、列幅を pt として扱うように直す必要がある(#17)
 - 数値・日付・論理値を文字列ではなくモデルの型のまま書き出す。Excel が保てない値(有効桁が 15 桁を
   超えて下の桁が失われる整数、1900 年より前の日付、Excel の数値の範囲外の数)は文字列で書き、
   `Truncate` でも切り詰めない。NaN・無限大は `ValueError` にする(#9)

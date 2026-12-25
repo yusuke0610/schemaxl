@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, ValidationError, create_model
 
 from schemaxl import KeyValue, PlacementPlan, Text
 from schemaxl.core.errors import LayoutError, SchemaxlWarning
-from schemaxl.core.model import Auto, Layout, Report, Table
+from schemaxl.core.model import Auto, Fill, Layout, Report, Table
 from schemaxl.core.overflow import Shrink, Truncate, Wrap
 from schemaxl.core.page import A4
 from schemaxl.core.units import mm
@@ -48,6 +48,27 @@ def test_render_writes_dict_rows_to_xlsx(tmp_path) -> None:
     assert ws.cell(row=2, column=1).value == "山田"
     assert ws.cell(row=2, column=2).value == "卵、乳"  # list は join で 1 セルへ
     assert ws.cell(row=3, column=1).value == "佐藤"
+
+
+def test_a_full_width_table_fits_the_page_at_the_printed_column_width(tmp_path) -> None:
+    """印刷時の列幅(1 単位 = 5.575pt)で足しても、合計が印字可能幅を超えないこと。
+
+    画面の 5.25pt で換算すると約 6% はみ出し、右端の列が別のページへ押し出される。
+    """
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="a", width=Auto())]
+        b: Annotated[str, Layout(header="b", width=Fill)]
+
+    class WideReport(Report[Row]):
+        page = A4(margin=mm(15))
+        body = Table()
+
+    path = tmp_path / "report.xlsx"
+    WideReport.render([{"a": "あいう", "b": "x"}], path)
+    columns = load_workbook(path).active.column_dimensions
+    printed_pt = sum(columns[name].width for name in "AB") * 11 * 1038 / 2048
+    assert printed_pt == pytest.approx(mm(210 - 15 * 2).to_pt())
 
 
 def test_render_accepts_sequence_rows_in_field_declaration_order(tmp_path) -> None:

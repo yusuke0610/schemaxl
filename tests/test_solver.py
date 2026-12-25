@@ -830,11 +830,7 @@ def test_a_number_that_exactly_fits_a_fill_column_does_not_warn() -> None:
     assert plan.warnings == []
 
 
-def test_a_full_width_table_fits_the_page_at_the_printed_column_width() -> None:
-    """印刷時の列幅(1 単位 = 5.575pt)で足しても、合計が印字可能幅を超えないこと。
-
-    画面の 5.25pt で換算すると約 6% はみ出し、右端の列が別のページへ押し出される。
-    """
+def test_a_full_width_table_uses_exactly_the_printable_width() -> None:
     from schemaxl.core.solver import solve
 
     class Row(BaseModel):
@@ -842,8 +838,7 @@ def test_a_full_width_table_fits_the_page_at_the_printed_column_width() -> None:
         b: Annotated[str, Layout(header="b", width=Fill)]
 
     plan = solve(PAGE, Table(bind=Row), [{"a": "あいう", "b": "x"}])
-    printed_pt = sum(plan.column_widths.values()) * 11 * 1038 / 2048
-    assert printed_pt == pytest.approx(PRINTABLE_WIDTH_PT)
+    assert sum(plan.column_widths.values()) == pytest.approx(PRINTABLE_WIDTH_PT)
 
 
 @pytest.mark.parametrize("strategy", [Wrap(), Shrink(min_pt=6), Truncate()])
@@ -859,7 +854,7 @@ def test_an_auto_column_leaves_room_for_the_cell_padding(strategy) -> None:
     assert (cell.value, cell.font_pt) == ("あいうえお", 11.0)
     assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)
     # Excel の画面での幅(1 単位 = 7px)から余白 5px を引いても、内容が収まる。
-    assert plan.column_widths[1] * 7 * _PX - 5 * _PX >= 5 * 11.0 - 1e-6
+    assert plan.column_widths[1] / _PRINTED_UNIT_PT * 7 * _PX - 5 * _PX >= 5 * 11.0 - 1e-6
 
 
 def test_a_column_narrower_than_the_padding_warns_instead_of_failing() -> None:
@@ -986,7 +981,7 @@ def test_a_row_is_tall_enough_for_the_line_breaks_in_its_text() -> None:
     assert plan.row_heights[2] == pytest.approx(3 * 11.0 * LINE_HEIGHT)
     assert plan.row_heights[3] == pytest.approx(11.0 * LINE_HEIGHT)
     # 列幅は全体の長さではなく、いちばん長い行で決まる。
-    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)
+    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0))
     assert plan.warnings == []
 
 
@@ -998,7 +993,7 @@ def test_a_column_that_does_not_wrap_is_as_wide_as_the_whole_text() -> None:
 
     plan = solve(PAGE, Table(bind=Row), [{"a": "一\n二"}], measure=char_measure)
     assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)
-    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)
+    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0))
 
 
 def _tall_rows(lines: int, **options: Any) -> list[int]:

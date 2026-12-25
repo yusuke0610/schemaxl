@@ -37,7 +37,7 @@ from schemaxl.core.check import is_error
 from schemaxl.core.errors import LayoutError, LayoutWarning
 from schemaxl.core.overflow import default_measure
 from schemaxl.core.plan import CellPlacement, PageSetup
-from schemaxl.core.units import PT_PER_COLUMN_WIDTH_UNIT, column_to_content_width
+from schemaxl.core.units import column_to_content_width
 from tests.extreme import extreme_rows, extreme_values
 from tests.snapshot import assert_matches, dump_plan
 
@@ -72,7 +72,7 @@ def _assert_fits(plan: PlacementPlan, line_height: float = Table().line_height) 
     height = page.height_pt - page.margin_top_pt - page.margin_bottom_pt
     # 余白に置くヘッダ / フッタと本文の間は、それぞれ 1mm 空ける。
     height -= sum(mm(1).to_pt() for text in (page.header, page.footer) if text)
-    assert sum(plan.column_widths.values()) * PT_PER_COLUMN_WIDTH_UNIT <= width + 0.01
+    assert sum(plan.column_widths.values()) <= width + 0.01
 
     last_row = max(plan.row_heights)
     assert set(plan.row_heights) == set(range(1, last_row + 1))
@@ -93,7 +93,7 @@ def _assert_fits(plan: PlacementPlan, line_height: float = Table().line_height) 
         lines = 1
         if cell.wrap and isinstance(cell.value, str):
             covered = range(cell.col, cell.col + cell.col_span)
-            widths = [plan.column_widths[col] * PT_PER_COLUMN_WIDTH_UNIT for col in covered]
+            widths = [plan.column_widths[col] for col in covered]
             lines = _fewest_lines(cell.value, column_to_content_width(*widths), cell.font_pt)
         assert lines * cell.font_pt * line_height <= plan.row_heights[cell.row] + 0.01
 
