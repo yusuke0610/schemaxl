@@ -137,7 +137,7 @@ error / warning の線引きは `render(strict=True)` が止めるもの・止�
 ```python
 from typing import Annotated
 from pydantic import BaseModel, Field
-from schemaxl import Report, Table, Layout, A4, Auto, Fill, Wrap, Shrink, mm
+from schemaxl import Report, Table, Layout, HeaderStyle, A4, Auto, Fill, Wrap, Shrink, mm
 
 class AllergyRow(BaseModel):
     child_name: Annotated[
@@ -152,7 +152,12 @@ class AllergyRow(BaseModel):
 
 class AllergyReport(Report[AllergyRow]):
     page = A4(orientation="portrait", margin=mm(15))
-    body = Table(break_inside="avoid_row", repeat_header=True)
+    body = Table(
+        break_inside="avoid_row",
+        repeat_header=True,
+        header_style=HeaderStyle(align="center", bold=True, background="#DDEBF7"),
+        border="thin",
+    )
 ```
 
 - `Field(...)` は **データ制約**(Pydantic 本来の役割)。
@@ -188,6 +193,15 @@ class AllergyReport(Report[AllergyRow]):
   (別の番号に見えないよう、`Truncate` でも切り詰めない)。
   整数部が 15 桁以内なら、小数部が長くても数値のまま書く(合計 15 桁を超えた小数は Excel が丸める)。`NaN` / 無限大は `ValueError`(欠損値は `None` で渡す)。
   書式未指定で整数部が 12 桁以上の `int` / `Decimal` は、指数表記にならないよう `0` 系の書式を付ける。
+- **見た目は、列ごとの指定を `Layout`、表全体の指定を `Table` に書く。** 何も書かなければ標準の見た目のまま。
+  - `Layout(align="right", valign="center", bold=True)` … その列のデータセルの配置と太字。
+    `align` は `left` / `center` / `right`(未指定なら Excel の既定で、文字は左、数値・日付は右)、
+    `valign` は `top`(既定)/ `center` / `bottom`。
+  - `Table(header_style=HeaderStyle(align=..., valign=..., bold=..., background="#RRGGBB"))` … ヘッダ行の書式。
+    `align` / `valign` を省いた列は、その列の `Layout` の指定に従う。
+  - `Table(border="thin")` … ヘッダと全データ行に引く格子。`hair` / `thin` / `medium`。
+  - 太字にしても列幅の計算は変わらない(計測器は太さを区別しない)。英数字の太字は実際には少し広いので、
+    幅の余裕が小さい列では注意する。
 - `break_inside="avoid_row"` … 1 行の途中でページを割らない。
 - `repeat_header=True` … ヘッダ行を各ページの先頭で繰り返す。
 - 長さは `mm(...)` / `pt(...)` で指定する(内部基準単位は pt)。
@@ -211,6 +225,7 @@ Pydantic モデル(単一の真実)
 | overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
 | 制約解決 | `core/solver.py` | 列幅・行高・改ページの解決(**純粋関数**) |
 | 静的検証 | `core/check.py` | 最悪ケースの行を solver に通す `check`(**純粋関数**)。CLI は `cli.py` |
+| 書式 | `core/style.py` | `HeaderStyle` と、配置・罫線・背景色の指定の検査 |
 | セル値 | `core/values.py` | 値の型の保持と、書式適用後の表示文字列(幅計測の入力) |
 | 配置計画 | `core/plan.py` | 配置計画の中間表現 `PlacementPlan` |
 | バックエンド | `backends/base.py` | `Backend` プロトコル(出力ライブラリ非依存) |
@@ -228,7 +243,7 @@ schemaxl/
 ├── .gitignore
 ├── src/
 │   └── schemaxl/
-│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, A4, Auto, Fill, Wrap, Shrink, mm, pt)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
 │       │   ├── __init__.py
@@ -236,6 +251,7 @@ schemaxl/
 │       │   ├── errors.py           # LayoutError 等の例外
 │       │   ├── units.py            # mm, pt などの単位型
 │       │   ├── overflow.py         # Wrap, Shrink 等の overflow 戦略
+│       │   ├── style.py            # HeaderStyle と配置・罫線・背景色の指定
 │       │   ├── solver.py           # 制約解決(列幅・行高・改ページ)※純粋関数群
 │       │   └── plan.py             # 配置計画の中間表現(PlacementPlan)
 │       └── backends/
@@ -277,6 +293,7 @@ pip install -e ".[dev]"
 ### 将来構想
 
 - [x] 制約の静的検証(`schemaxl check`): `max_length` と列幅・overflow 戦略を突き合わせ、破綻しうる組み合わせをレンダリング前に検出(#14)
+- [x] 書式の宣言: 配置・太字・背景色・罫線(#10)
 - [ ] `Block` のネスト・複数ブロック配置(Sheet → Block → Item 階層)(#16)
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)

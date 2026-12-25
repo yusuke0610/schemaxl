@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.pagebreak import Break
 
@@ -96,6 +96,19 @@ def _keep_as_text(target: Any) -> None:
         target.quotePrefix = True
 
 
+def _apply_style(target: Any, cell: CellPlacement) -> None:
+    """plan の書式をセルへ写す。指定の無い項目には触れない。"""
+    if cell.font_pt is not None or cell.bold:
+        size = cell.font_pt if cell.font_pt is not None else target.font.size
+        target.font = Font(size=size, bold=cell.bold)
+    target.alignment = Alignment(horizontal=cell.align, vertical=cell.valign, wrap_text=cell.wrap)
+    if cell.background is not None:
+        target.fill = PatternFill("solid", fgColor=cell.background.removeprefix("#"))
+    if cell.border is not None:
+        side = Side(style=cell.border)
+        target.border = Border(left=side, right=side, top=side, bottom=side)
+
+
 def _a1_range(area: CellRange) -> str:
     """CellRange を A1 記法("A1:C10")へ変換する。"""
     first = f"{get_column_letter(area.first_col)}{area.first_row}"
@@ -109,7 +122,7 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
     - sheet_name を反映(Excel のシート名制約に反すれば ValueError)
     - page(用紙・向き・余白)/ print_area を反映
     - column_widths / row_heights を反映
-    - CellPlacement を書き込み(値の型・表示書式・結合セル・フォント pt・折り返しを適用)
+    - CellPlacement を書き込み(値の型・表示書式・結合セル・フォント・配置・背景色・罫線を適用)
     - page_breaks / 印刷タイトル行(repeat_header)を反映
     """
     workbook = Workbook()
@@ -131,9 +144,8 @@ def write_xlsx(plan: PlacementPlan, path: StrPath) -> None:
         _keep_as_text(target)
         if cell.number_format is not None:
             target.number_format = cell.number_format
-        if cell.font_pt is not None:
-            target.font = Font(size=cell.font_pt)
-        target.alignment = Alignment(wrap_text=cell.wrap, vertical="top")
+        # 結合より先に書式を付ける(openpyxl は結合時に左上のセルの罫線を外周へ広げる)。
+        _apply_style(target, cell)
         if cell.row_span > 1 or cell.col_span > 1:
             worksheet.merge_cells(
                 start_row=cell.row,

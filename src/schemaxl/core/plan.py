@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from schemaxl.core.errors import LayoutWarning
+from schemaxl.core.style import DEFAULT_VALIGN, BorderStyle, HorizontalAlign, VerticalAlign
 from schemaxl.core.values import PlanValue, ValueKind
 
 
@@ -29,6 +30,14 @@ class CellPlacement:
     number_format: str | None = None
     font_pt: float | None = None
     wrap: bool = False
+    bold: bool = False
+    # 横位置。None なら出力先の既定(Excel では文字は左、数値・日付は右)。
+    align: HorizontalAlign | None = None
+    valign: VerticalAlign = DEFAULT_VALIGN
+    # 背景色("#RRGGBB")。None なら塗らない。
+    background: str | None = None
+    # セルの四辺に引く線種。None なら引かない。
+    border: BorderStyle | None = None
 
 
 @dataclass(frozen=True)

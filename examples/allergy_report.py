@@ -10,7 +10,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from schemaxl import A4, Auto, Fill, Layout, Report, Shrink, Table, Wrap, mm
+from schemaxl import A4, Auto, Fill, HeaderStyle, Layout, Report, Shrink, Table, Wrap, mm
 
 
 class AllergyRow(BaseModel):
@@ -28,7 +28,12 @@ class AllergyRow(BaseModel):
 class AllergyReport(Report[AllergyRow]):
     page = A4(orientation="portrait", margin=mm(15))
     # 行モデルはジェネリクスから推論されるため bind は省略。
-    body = Table(break_inside="avoid_row", repeat_header=True)
+    body = Table(
+        break_inside="avoid_row",
+        repeat_header=True,
+        header_style=HeaderStyle(align="center", bold=True, background="#DDEBF7"),
+        border="thin",
+    )
 
 
 def main() -> None:

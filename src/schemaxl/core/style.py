@@ -1,0 +1,59 @@
+"""セルの見た目の宣言(配置・太字・背景色・罫線)。
+
+列ごとの指定は `Layout`、表全体の指定(ヘッダの書式・罫線)は `Table` が受け持つ。
+ここには両者が共有する値の種類と検査だけを置く。出力ライブラリには依存しない。
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection
+from dataclasses import dataclass
+from typing import Any, Literal, get_args
+
+HorizontalAlign = Literal["left", "center", "right"]
+VerticalAlign = Literal["top", "center", "bottom"]
+BorderStyle = Literal["hair", "thin", "medium"]
+
+# 縦位置の既定。折り返した列と 1 行の列が並んだとき、読み始めの高さを揃える。
+DEFAULT_VALIGN: VerticalAlign = "top"
+
+_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+def _check_choice(value: Any, choices: Collection[Any], name: str) -> None:
+    """型検査を通さない利用者のために、知らない指定を宣言の時点で拒否する。"""
+    if value is not None and value not in choices:
+        raise ValueError(f"未対応の {name}: {value!r}({' / '.join(choices)} のいずれか)")
+
+
+def check_align(align: Any, valign: Any) -> None:
+    """横位置・縦位置の指定を検査する。None は「指定なし」。"""
+    _check_choice(align, get_args(HorizontalAlign), "align")
+    _check_choice(valign, get_args(VerticalAlign), "valign")
+
+
+def check_border(border: Any) -> None:
+    """罫線の指定を検査する。None は「罫線なし」。"""
+    _check_choice(border, get_args(BorderStyle), "border")
+
+
+@dataclass(frozen=True)
+class HeaderStyle:
+    """ヘッダ行の書式。`Table(header_style=...)` で全列にまとめて指定する。
+
+    `align` / `valign` を省くと、その列の `Layout` の指定に従う(右寄せの金額列なら
+    見出しも右寄せ)。`background` は "#RRGGBB"。
+    """
+
+    align: HorizontalAlign | None = None
+    valign: VerticalAlign | None = None
+    bold: bool = False
+    background: str | None = None
+
+    def __post_init__(self) -> None:
+        check_align(self.align, self.valign)
+        if self.background is not None and not (
+            isinstance(self.background, str) and _COLOR.fullmatch(self.background)
+        ):
+            raise ValueError(f"background は '#RRGGBB' で指定する: {self.background!r}")

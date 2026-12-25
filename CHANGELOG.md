@@ -11,6 +11,7 @@
 ### Added
 
 - `schemaxl check`(CLI)と `schemaxl.check`: データなしで、宣言だけから紙に収まらない構成を検出する(#14)
+- 書式の宣言: `Layout` の `align` / `valign` / `bold`、`Table` の `header_style`(`HeaderStyle`)と `border`(#10)
 - overflow 戦略 `Truncate`: 収まる位置で切り詰めて省略記号を付す(#15)
 - `Report.plan`、`Report.render` の `measure` / `backend` / `sheet_name`、`Backend` プロトコル(#12)
 - `Layout.number_format`: Excel の表示書式の指定(#9)
