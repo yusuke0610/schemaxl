@@ -27,6 +27,7 @@ from schemaxl.core.overflow import (
     Wrap,
     default_measure,
     fit,
+    paragraphs,
 )
 from schemaxl.core.plan import CellPlacement, CellRange, PageBreak, PageSetup, PlacementPlan
 from schemaxl.core.style import DEFAULT_VALIGN, HeaderStyle, check_line_height, check_table_style
@@ -146,11 +147,14 @@ def usable_width_pt(column_width_pt: float) -> float:
 
 
 def _content_width_pt(column: Column, rows: list[Any], measure: TextMeasurer) -> float:
-    """列の内容(ヘッダ + 全行)を 1 行で描くのに要る列幅 pt(セルの余白を含む)。
+    """列の内容(ヘッダ + 全行)を折り返さずに描くのに要る列幅 pt(セルの余白を含む)。
 
-    値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
+    `Wrap` 列では文字列中の改行で行が分かれるので、いちばん長い行で測る。それ以外の列では
+    Excel が改行を無視して 1 行で表示するので、全体で測る。値は書式適用後の表示文字列で測る(`1234567` は `"1,234,567"` の幅)。
     """
     texts = [column.header, *(_cell_value(column, row, n).display for n, row in enumerate(rows))]
+    if isinstance(column.overflow, Wrap):
+        texts = [line for text in texts for line in paragraphs(text)]
     return content_to_column_width(max(measure(text, DEFAULT_FONT_PT) for text in texts))
 
 

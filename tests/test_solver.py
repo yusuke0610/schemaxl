@@ -974,3 +974,29 @@ def test_resolve_page_breaks_reserves_one_header_line_of_the_declared_height() -
     h = (PRINTABLE_HEIGHT_PT - 11.0 * 3.0) / 2
     assert resolve_page_breaks(table, {0: h, 1: h}, PAGE) == []
     assert resolve_page_breaks(table, {0: h, 1: h + 1}, PAGE) == [1]
+
+
+def test_a_row_is_tall_enough_for_the_line_breaks_in_its_text() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名", width=Auto(max=mm(50)), overflow=Wrap())]
+
+    rows = [{"a": "一行目\n二\n三"}, {"a": "一行目"}]
+    plan = solve(PAGE, Table(bind=Row), rows, measure=char_measure)
+    assert plan.row_heights[2] == pytest.approx(3 * 11.0 * LINE_HEIGHT)
+    assert plan.row_heights[3] == pytest.approx(11.0 * LINE_HEIGHT)
+    # 列幅は全体の長さではなく、いちばん長い行で決まる。
+    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)
+    assert plan.warnings == []
+
+
+def test_a_column_that_does_not_wrap_is_as_wide_as_the_whole_text() -> None:
+    from schemaxl.core.solver import solve
+
+    class Row(BaseModel):
+        a: Annotated[str, Layout(header="名")]
+
+    plan = solve(PAGE, Table(bind=Row), [{"a": "一\n二"}], measure=char_measure)
+    assert plan.row_heights[2] == pytest.approx(11.0 * LINE_HEIGHT)
+    assert plan.column_widths[1] == pytest.approx(column_for(3 * 11.0) / _PRINTED_UNIT_PT)

@@ -244,3 +244,25 @@ def test_truncate_never_splits_a_grapheme_cluster(text: str, shown: str) -> None
     # 幅は見た目 2 文字ぶん(1 文字 + 省略記号)。
     result = fit(text, 22.0, Truncate(), base_font_pt=11.0, measure=cluster_measure)
     assert result.lines == (shown,)
+
+
+@pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        ("一\n二\n三", ("一", "二", "三")),
+        ("一\r\n二\r三", ("一", "二", "三")),
+        ("一\n\n三", ("一", "", "三")),  # 空行も 1 行ぶんの高さを取る
+        ("一\n", ("一", "")),
+        ("あいう\nえ お", ("あい", "う", "え", "お")),  # 改行の前後をそれぞれ折り返す
+    ],
+)
+def test_wrap_starts_a_new_line_at_each_line_break(text, lines) -> None:
+    result = fit(text, 20, Wrap(), base_font_pt=10, measure=char_count_measure)
+    assert result.lines == lines
+    assert result.warnings == ()
+
+
+def test_line_breaks_do_not_split_a_column_that_does_not_wrap() -> None:
+    # Excel は「折り返して全体を表示する」が無いセルの改行を無視し、1 行で表示する。
+    result = fit("一\n二", 100, Shrink(min_pt=5), base_font_pt=10, measure=char_count_measure)
+    assert result.lines == ("一\n二",)
