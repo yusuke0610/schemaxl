@@ -101,6 +101,9 @@ def test_styled_plan_is_json_serializable() -> None:
         (lambda: HeaderStyle(background=0xDDEBF7), "#RRGGBB"),
         (lambda: Table(border="dotted"), "border"),
         (lambda: Table(font=""), "font"),
+        (lambda: Table(line_height=0.9), "line_height"),
+        (lambda: Table(line_height=float("inf")), "line_height"),
+        (lambda: Table(line_height=float("nan")), "line_height"),
         (lambda: Table(font="あ" * 32), "font"),
         (lambda: Table(font="游\x0bゴシック"), "font"),
     ],
@@ -117,6 +120,8 @@ def test_unknown_styles_are_rejected_when_declared(declare, message) -> None:
         (lambda: Layout(header="名", bold=1), "bold"),
         (lambda: Table(header_style={"bold": True}), "header_style"),
         (lambda: Table(font=11), "font"),
+        (lambda: Table(line_height="1.7"), "line_height"),
+        (lambda: Table(line_height=True), "line_height"),
     ],
 )
 def test_styles_of_the_wrong_type_are_rejected_when_declared(declare, message) -> None:
@@ -130,6 +135,7 @@ def test_styles_of_the_wrong_type_are_rejected_when_declared(declare, message) -
         ("header_style", {"bold": True}, TypeError),
         ("border", "dotted", ValueError),
         ("font", "", ValueError),
+        ("line_height", 0, ValueError),
     ],
 )
 def test_styles_changed_after_construction_are_checked_by_the_solver(name, value, error) -> None:

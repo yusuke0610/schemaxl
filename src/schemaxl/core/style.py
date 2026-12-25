@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -19,6 +20,11 @@ BorderStyle = Literal["hair", "thin", "medium"]
 
 # 縦位置の既定。折り返した列と 1 行の列が並んだとき、読み始めの高さを揃える。
 DEFAULT_VALIGN: VerticalAlign = "top"
+
+# 1 行の高さの既定(フォントサイズに対する比)。Excel の標準の行(Calibri 11pt で 15pt)と同じ
+# 比率にする。フォント自体の行送りは 1.22 だが、Calibri に無い日本語は別のフォントで描かれて
+# 1.27〜1.4 ほど要り、それより低いと文字の下端が欠ける。
+DEFAULT_LINE_HEIGHT = 15 / 11
 
 # Excel が保持できるフォント名の長さ。
 MAX_FONT_NAME_LENGTH = 31
@@ -42,6 +48,14 @@ def check_bold(bold: Any) -> None:
     """太字の指定を検査する。"false" のような文字列が真として扱われるのを防ぐ。"""
     if not isinstance(bold, bool):
         raise TypeError(f"bold は True / False で指定する: {bold!r}")
+
+
+def check_line_height(line_height: Any) -> None:
+    """1 行の高さの指定を検査する。1 未満では文字そのものが入らない。"""
+    if isinstance(line_height, bool) or not isinstance(line_height, (int, float)):
+        raise TypeError(f"line_height は数値で指定する: {line_height!r}")
+    if not (math.isfinite(line_height) and line_height >= 1):
+        raise ValueError(f"line_height は 1 以上で指定する: {line_height!r}")
 
 
 @dataclass(frozen=True)

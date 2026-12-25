@@ -34,12 +34,14 @@ from schemaxl.core.errors import (
 )
 from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, default_measure, normalize
 from schemaxl.core.style import (
+    DEFAULT_LINE_HEIGHT,
     BorderStyle,
     HeaderStyle,
     HorizontalAlign,
     VerticalAlign,
     check_align,
     check_bold,
+    check_line_height,
     check_table_style,
 )
 from schemaxl.core.units import Length
@@ -182,9 +184,12 @@ class Table:
     border: BorderStyle | None = None
     # 表全体のフォント名("游ゴシック" 等)。未指定なら Excel の標準フォント。
     font: str | None = None
+    # 1 行の高さ(フォントサイズに対する比)。標準の行が高いフォントでは大きくする。
+    line_height: float = DEFAULT_LINE_HEIGHT
 
     def __post_init__(self) -> None:
         check_table_style(self.header_style, self.border, self.font)
+        check_line_height(self.line_height)
         # 型を狭めても mypy を通さない利用者には届かない。黙って無視せず生成時に拒否する。
         if self.break_inside != "avoid_row":
             raise ValueError(
