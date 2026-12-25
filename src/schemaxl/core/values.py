@@ -85,6 +85,13 @@ _EXCEL_MIN_YEAR = 1900
 _EXCEL_MAX_DATETIME = datetime.fromisoformat("9999-12-31T23:59:59")
 
 
+class CellValueError(ValueError):
+    """セルに書けない値。文面に値そのものは載せない。
+
+    値の `__str__` などが送出する `ValueError` は文面に何が入るか分からないので、型で区別する。
+    """
+
+
 @dataclass(frozen=True)
 class CellValue:
     """1 セルぶんの値。plan に載せる値と、幅計測に使う表示文字列の組。"""
@@ -203,7 +210,7 @@ def _number_cell(raw: float | Decimal, number_format: str | None, field_name: st
     if number_format is not None:
         _check_kind(field_name, number_format, date_like=False)
     if not _is_finite(raw):
-        raise ValueError(
+        raise CellValueError(
             f"{field_name}: NaN・無限大は Excel の数値として書けない(欠損値なら None を渡す)"
         )
     if not _in_excel_range(raw):
@@ -245,9 +252,9 @@ def _date_cell(raw: date, kind: Literal["date", "datetime"], fmt: str) -> CellVa
 def _check_kind(field_name: str, number_format: str, *, date_like: bool) -> None:
     """値の種別と書式の種別(数値 / 日付)が噛み合わない宣言を ValueError にする。"""
     if date_like and number_format not in _DATE_FORMATS:
-        raise ValueError(f"{field_name}: 日付・時刻の値に数値書式 {number_format!r} は使えない")
+        raise CellValueError(f"{field_name}: 日付・時刻の値に数値書式 {number_format!r} は使えない")
     if not date_like and number_format in _DATE_FORMATS:
-        raise ValueError(f"{field_name}: 数値の値に日付書式 {number_format!r} は使えない")
+        raise CellValueError(f"{field_name}: 数値の値に日付書式 {number_format!r} は使えない")
 
 
 def check_text(text: str, name: str) -> None:
@@ -258,7 +265,7 @@ def check_text(text: str, name: str) -> None:
     """
     found = _UNSTORABLE_CHAR.search(text)
     if found is not None:
-        raise ValueError(
+        raise CellValueError(
             f"{name}: Excel に書けない文字(U+{ord(found.group()):04X})を"
             f" {found.start() + 1} 文字目に含む"
         )
@@ -304,7 +311,9 @@ def total_of(values: Sequence[Any], field_name: str) -> int | float | Decimal:
         for number in numbers:
             total = context.add(total, _to_decimal(number))
     except Inexact as error:
-        raise ValueError(f"{field_name}: 桁の差が大きすぎて、合計を正確に計算できない") from error
+        raise CellValueError(
+            f"{field_name}: 桁の差が大きすぎて、合計を正確に計算できない"
+        ) from error
     if any(isinstance(n, Decimal) for n in numbers):
         return total
     # float の範囲を超えた合計は、無限大にせず 10 進で返す(末尾の 0 を並べず 1.8E+308 の形で)。
@@ -341,7 +350,7 @@ def to_cell_value(
         return _number_cell(raw, number_format, field_name)
     if isinstance(raw, datetime):
         if raw.tzinfo is not None:
-            raise ValueError(
+            raise CellValueError(
                 f"{field_name}: タイムゾーン付きの datetime は Excel に書けない"
                 "(naive な datetime へ変換して渡す)"
             )

@@ -21,6 +21,7 @@ from schemaxl.core.model import (
 from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
 from schemaxl.core.page import A3, A4, B5, Letter, Margin, Page
 from schemaxl.core.plan import PlacementPlan
+from schemaxl.core.profile import Profile, ProfileFinding, profile
 from schemaxl.core.style import HeaderStyle
 from schemaxl.core.units import mm, pt
 from schemaxl.fonts import FontMetricsMeasurer
@@ -41,6 +42,8 @@ __all__ = [
     "Page",
     "PdfBackend",
     "PlacementPlan",
+    "Profile",
+    "ProfileFinding",
     "Report",
     "Shrink",
     "Spacer",
@@ -52,6 +55,7 @@ __all__ = [
     "check",
     "docs",
     "mm",
+    "profile",
     "pt",
 ]
 

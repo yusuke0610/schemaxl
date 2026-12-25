@@ -360,13 +360,17 @@ def _field_names(model: type[Any]) -> list[str]:
     return list(get_type_hints(model))
 
 
+class RowShapeError(ValueError):
+    """Sequence 行の要素数が、行モデルのフィールド数と違う。"""
+
+
 def _coerce_row(model: type[Any], row: RowInput) -> Any:
     """RowInput 1 件を行モデルへ変換する(Pydantic のデータ制約検証を通す)。"""
     if isinstance(row, dict):
         return model(**row)
     names = _field_names(model)
     if len(row) != len(names):
-        raise ValueError(
+        raise RowShapeError(
             f"Sequence 行の要素数 {len(row)} が行モデルのフィールド数 {len(names)} と一致しない"
         )
     return model(**dict(zip(names, row)))
