@@ -15,6 +15,7 @@
 - 合計行: `Layout(total="sum")` と `Table(total_label=...)`(#16)
 - `PlacementPlan.header_first_row`: 各ページで繰り返す行の始まり。自作の `Backend` は、1 行目からと決め打ちせず
   この値から `header_rows` 行を繰り返す必要がある(#16)
+- `schemaxl.profile`: 実データを書き出す前に調べ、制約違反・書けない値・見切れを、行番号と件数つきでまとめて返す(#18)
 - `schemaxl docs`(CLI)と `schemaxl.docs`: 宣言から帳票の仕様書(Markdown)を作る(#19)
 - `Page`: 用紙(`A3` / `A4` / `B5` / `Letter`)、辺ごとの余白(`Margin`)、ヘッダ / フッタとページ番号の指定。
   `A4(orientation=..., margin=...)` もそのまま使える(#11)

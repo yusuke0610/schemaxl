@@ -31,6 +31,11 @@ WARNING_NARROW_MARGIN = "narrow_margin"
 WARNING_LAYOUT_ERROR = "layout_error"
 WARNING_UNBOUNDED = "unbounded"
 WARNING_NO_LAYOUT = "no_layout"
+# 以下は実データの事前検査(`schemaxl.profile`)だけが出す種別。
+# - invalid:    行モデルの検証エラー(max_length を超える等)。
+# - unwritable: 検証は通るが、セルに書けない値(NaN・制御文字等)。
+WARNING_INVALID = "invalid"
+WARNING_UNWRITABLE = "unwritable"
 
 # strict でも LayoutError へ昇格させない種別。利用者が明示的に選んだ結果か、
 # 問題になるかが印刷する環境しだいで、solver には判断できないものだけを入れる。

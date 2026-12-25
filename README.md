@@ -182,6 +182,40 @@ error / warning の線引きは `render(strict=True)` が止めるもの・止�
 数値の列は最悪ケースを作らず、警告も出さない(桁数の上限を宣言する手段がまだ無い)。`Auto` の数値列が
 実データで広がり、その分だけ `Fill` 列が狭くなって収まらなくなる場合も検出できない。
 
+### 実データの事前検査(`schemaxl.profile`)
+
+`schemaxl check` は宣言だけを見る。`profile` は実際に渡すデータを見て、`render` が失敗する行と見切れる行を
+**最後まで集める**(`render` は最初の 1 件で止まる)。ファイルは書き出さない。
+
+```python
+from schemaxl import profile
+
+result = profile(AllergyReport, rows)    # info= / measure= は render と同じ
+print(result)
+```
+
+```text
+[invalid] child_name: max_length=30 を超える(渡された値の最長は 45 文字) — 10,000 件中 200 件(2.0%): 1, 51, 101, 151, 201 件目 ほか
+[overflow] allergens: min_pt=8pt でも幅 396.0pt に収まらない(最大 908.0pt 超過) — 10,000 件中 100 件(1.0%): 2, 102, 202, 302, 402 件目 ほか
+```
+
+- `result.ok` … 同じデータと計測器での `render(strict=True)` が、値やレイアウトの問題で止まらないなら `True`。
+- `result.findings` … 列と問題の種類ごとに 1 件。`rows` は渡したリストの添字(0 始まり)なので、`rows[finding.rows[0]]` で
+  該当の行を取り出せる(`print` の表示は 1 件目から数える)。ヘッダや合計行の問題では空になる。
+
+| kind | 内容 | `ok` |
+| --- | --- | --- |
+| `invalid` | 行モデルの検証エラー(`max_length` を超える、必須の値が無い等) | `False` |
+| `unwritable` | セルに書けない値(NaN・無限大・制御文字・タイムゾーン付きの日時) | `False` |
+| `layout_error` | レイアウトが解けない(折り返した行がページに収まらない等) | `False` |
+| `overflow` | 見切れる | `False` |
+| `truncated` | `Truncate` による切り詰めが起きる | 影響しない |
+
+- 判定には `render` と同じ検証と solver を使うので、結果は食い違わない。
+- 問題のある行は、除いて先へ進む(検証 → セルの値 → レイアウトの順)。見切れの件数は、残った行だけで帳票を作ったときのもの。
+- 表示に**セルの値は載せない**。値が文面に混ざりうる検証エラーは、種類の名前だけを載せる。
+- `info` は 1 件だけなので集計せず、誤りがあれば `render` と同じ例外になる。
+
 ### 帳票仕様書の生成(`schemaxl docs`)
 
 宣言から、レビューや引き継ぎに使える仕様書(Markdown)を作る。コードから作るので、実装と食い違わない。
@@ -493,7 +527,8 @@ pip install -e ".[dev]"
 - [ ] 1 つの帳票に複数の表を置く・ブロックの入れ子・改ページ位置の指定(`break_before`)
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
-- [ ] データプロファイリング(実データ / DB スキーマから制約違反を事前検出しレポート)(#18)
+- [x] データプロファイリング: `schemaxl.profile`(実データの制約違反と見切れを、書き出す前にまとめて検出)(#18)
+- [ ] DB の `varchar(n)` と `max_length` の突き合わせ(#18)
 - [ ] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援(#18)
 - [x] 帳票仕様書(Markdown)の自動生成: `schemaxl docs`(#19)
 - [x] PDF バックエンド: `PdfBackend`(#17)
