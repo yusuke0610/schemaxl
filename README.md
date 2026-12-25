@@ -234,6 +234,21 @@ class AllergyReport(Report[AllergyRow]):
     そのフォントの行の高さに合わせる。Noto Sans JP なら 1.5 にする。
   - 太字にしても列幅の計算は変わらない(計測器は太さを区別しない)。英数字の太字は実際には少し広いので、
     幅の余裕が小さい列では注意する。
+- **ページ設定は `Page` に書く。** `A4(orientation=..., margin=...)` は `Page(size=A4, ...)` の短縮形で、
+  `A3` / `B5`(JIS)/ `Letter` も同じように使える。
+  ```python
+  from schemaxl import A4, Margin, Page, mm
+
+  page = Page(
+      size=A4,
+      orientation="landscape",
+      margin=Margin(top=mm(20), right=mm(10), bottom=mm(15), left=mm(10)),  # 4 辺同じなら mm(15)
+      footer="{page} / {pages}",
+  )
+  ```
+  - `header` / `footer` … 各ページの上下の余白の中央に印字する 1 行の文字列。`{page}` がページ番号、`{pages}` が
+    総ページ数になる(波かっこそのものは `{{` / `}}`)。余白か印字幅に入らなければ `LayoutError`。
+    付けると、本文に使える高さが 1 つにつき 1mm 減る(LibreOffice で最後の行が次のページへ出るのを防ぐ)。
 - `break_inside="avoid_row"` … 1 行の途中でページを割らない。
 - `repeat_header=True` … ヘッダ行を各ページの先頭で繰り返す。
 - 長さは `mm(...)` / `pt(...)` で指定する(内部基準単位は pt)。
@@ -253,6 +268,7 @@ Pydantic モデル(単一の真実)
 | 層 | モジュール | 役割 |
 | --- | --- | --- |
 | モデル | `core/model.py` | `Layout` メタデータ、`Report` / `Table` 定義 |
+| ページ設定 | `core/page.py` | `Page` / `Margin` と用紙(`A4` / `A3` / `B5` / `Letter`) |
 | 単位 | `core/units.py` | `mm`, `pt` などの単位型 |
 | overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
 | 制約解決 | `core/solver.py` | 列幅・行高・改ページの解決(**純粋関数**) |
@@ -276,12 +292,13 @@ schemaxl/
 ├── .gitignore
 ├── src/
 │   └── schemaxl/
-│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, FontMetricsMeasurer, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── __init__.py             # 公開 API を re-export (Report, Table, Layout, HeaderStyle, FontMetricsMeasurer, Page, Margin, A4, Auto, Fill, Wrap, Shrink, mm, pt)
 │       ├── fonts.py                # 実フォントの幅で測る FontMetricsMeasurer(optional extra)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
 │       │   ├── __init__.py
 │       │   ├── model.py            # Layout メタデータ、Report / Table 定義、render
+│       │   ├── page.py             # Page / Margin と用紙(A4 / A3 / B5 / Letter)
 │       │   ├── errors.py           # LayoutError 等の例外
 │       │   ├── units.py            # mm, pt などの単位型
 │       │   ├── overflow.py         # Wrap, Shrink 等の overflow 戦略
@@ -295,6 +312,7 @@ schemaxl/
 │   ├── __init__.py
 │   ├── test_units.py               # 単位変換
 │   ├── test_overflow.py            # overflow 戦略
+│   ├── test_page.py                # ページ設定(I/O なし)
 │   ├── test_solver.py              # 制約解決(I/O なし)
 │   ├── test_openpyxl_backend.py    # xlsx の書き出しと読み戻し
 │   └── test_render.py              # Report.render の E2E
@@ -329,6 +347,7 @@ pip install -e ".[dev]"
 
 - [x] 制約の静的検証(`schemaxl check`): `max_length` と列幅・overflow 戦略を突き合わせ、破綻しうる組み合わせをレンダリング前に検出(#14)
 - [x] 書式の宣言: 配置・太字・背景色・罫線(#10)・フォント名(#13)
+- [x] ページ設定: 用紙(A3 / A4 / B5 / Letter)・辺ごとの余白・ヘッダ / フッタとページ番号(#11)
 - [x] 実フォントによる文字幅の計測: `FontMetricsMeasurer`(#13)
 - [ ] `Block` のネスト・複数ブロック配置(Sheet → Block → Item 階層)(#16)
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)

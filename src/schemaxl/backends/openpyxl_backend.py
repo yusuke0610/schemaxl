@@ -7,6 +7,7 @@ PlacementPlan を受け取り、openpyxl で .xlsx を書き出す。
 
 from __future__ import annotations
 
+import re
 from copy import copy
 from datetime import date, datetime
 from decimal import Decimal
@@ -18,6 +19,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.pagebreak import Break
 
 from schemaxl.backends.base import StrPath
+from schemaxl.core.page import parse_page_text
 from schemaxl.core.plan import CellPlacement, CellRange, PageSetup, PlacementPlan
 from schemaxl.core.style import check_font_name
 from schemaxl.core.units import pt_to_excel_margin
@@ -25,7 +27,18 @@ from schemaxl.core.values import check_text
 
 # 用紙の呼称 → OOXML の paperSize コード。Excel 固有の符号化であって
 # レイアウト判断ではないため、backend 側に置く。
-PAPER_SIZE_CODES = {"A4": 9}
+# B5 は JIS(182×257mm)。
+PAPER_SIZE_CODES = {"Letter": 1, "A3": 8, "A4": 9, "B5": 13}
+
+# ヘッダ / フッタの差し込み → Excel のコード。
+_PAGE_FIELD_CODES = {"page": "&P", "pages": "&N"}
+
+# openpyxl が保存時に短いコード("&P" など)へ置き換える文字列。"&" を "&&" にしても置き換わる。
+_REWRITTEN_FIELD = re.compile(r"&\[(?:Tab|Pages?|Date|Path|Time|File|Picture)\]")
+
+# Excel が保持できるヘッダ / フッタの長さ(位置を示す "&C" などのコードを含む)。
+# 超えると、Excel がファイルを開くときに修復を求める。
+MAX_HEADER_FOOTER_LENGTH = 255
 
 # Excel のシート名の制約。Excel 固有の決まりなので backend 側で検査する。
 MAX_SHEET_NAME_LENGTH = 31
@@ -49,6 +62,27 @@ def _check_sheet_name(name: str) -> None:
         raise ValueError("シート名 History は Excel の予約語")
 
 
+def _header_footer_code(text: str, name: str) -> str:
+    """ヘッダ / フッタの文字列を Excel のコードへ写す。文字としての "&" は "&&" にする。"""
+    check_text(text, name)
+    code = ""
+    for literal, field in parse_page_text(text):
+        if code.endswith(("&P", "&N")) and re.match(r"[+-]\d", literal):
+            # Excel は "&P-1" を「ページ番号 - 1」と解釈し、違う番号を印字する。
+            # "&N"(総ページ数)も同じ書式を取る。
+            raise ValueError(
+                f"{name}: {{page}} / {{pages}} の直後に符号と数字は書けない(空白を挟む)"
+            )
+        if _REWRITTEN_FIELD.search(literal):
+            raise ValueError(
+                f"{name}: &[Page] や &[Date] の形は文字として書けない(& の後ろに空白を挟む)"
+            )
+        code += literal.replace("&", "&&") + (_PAGE_FIELD_CODES[field] if field else "")
+    if len(code) + len("&C") > MAX_HEADER_FOOTER_LENGTH:
+        raise ValueError(f"{name} が長すぎる(Excel の上限は {MAX_HEADER_FOOTER_LENGTH} 文字)")
+    return code
+
+
 def _apply_page_setup(worksheet: Any, page: PageSetup) -> None:
     """solver が決めた用紙・向き・余白をシートへ写す。"""
     code = PAPER_SIZE_CODES.get(page.paper)
@@ -67,6 +101,10 @@ def _apply_page_setup(worksheet: Any, page: PageSetup) -> None:
     # 想定していない余白が本文の上下に入る。
     margins.header = pt_to_excel_margin(page.header_margin_pt)
     margins.footer = pt_to_excel_margin(page.footer_margin_pt)
+    if page.header:
+        worksheet.oddHeader.center.text = _header_footer_code(page.header, "header")
+    if page.footer:
+        worksheet.oddFooter.center.text = _header_footer_code(page.footer, "footer")
 
 
 def _decode_value(cell: CellPlacement) -> Any:

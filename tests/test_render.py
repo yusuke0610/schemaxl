@@ -15,8 +15,9 @@ from pydantic import BaseModel, Field, ValidationError, create_model
 
 from schemaxl import PlacementPlan
 from schemaxl.core.errors import LayoutError, SchemaxlWarning
-from schemaxl.core.model import A4, Auto, Layout, Report, Table
+from schemaxl.core.model import Auto, Layout, Report, Table
 from schemaxl.core.overflow import Shrink, Truncate, Wrap
+from schemaxl.core.page import A4
 from schemaxl.core.units import mm
 
 

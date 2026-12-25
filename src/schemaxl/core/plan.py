@@ -74,9 +74,13 @@ class PageSetup:
     margin_right_pt: float
     margin_bottom_pt: float
     margin_left_pt: float
-    # ヘッダ / フッタ領域の高さ。MVP では出力しないので 0。
+    # 用紙の端からヘッダ / フッタの文字までの距離。文字が無ければ 0。
     header_margin_pt: float = 0.0
     footer_margin_pt: float = 0.0
+    # 各ページの上下の余白の中央に印字する文字列。{page} はページ番号、{pages} は総ページ数。
+    # Excel のコードにはせず、`core.page.parse_page_text` で読める形のまま載せる。
+    header: str | None = None
+    footer: str | None = None
 
 
 @dataclass

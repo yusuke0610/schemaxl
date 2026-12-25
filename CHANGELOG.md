@@ -10,6 +10,8 @@
 
 ### Added
 
+- `Page`: 用紙(`A3` / `A4` / `B5` / `Letter`)、辺ごとの余白(`Margin`)、ヘッダ / フッタとページ番号の指定。
+  `A4(orientation=..., margin=...)` もそのまま使える(#11)
 - `FontMetricsMeasurer`: フォントファイルの文字幅で測る計測器(`pip install "schemaxl[fonts]"`)(#13)
 - `Table(font=...)`: 表全体のフォント名の指定(#13)
 - `Table(line_height=...)`: 1 行の高さ(フォントサイズに対する比)の指定

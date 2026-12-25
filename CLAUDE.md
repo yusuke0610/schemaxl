@@ -66,7 +66,8 @@ Pydantic モデル(単一の真実)
 
 | 層 | モジュール | 役割 |
 | --- | --- | --- |
-| モデル | `core/model.py` | `Layout` メタデータ、`Report` / `Table` / `A4`、`Auto` / `Fill`、`render` エントリ |
+| モデル | `core/model.py` | `Layout` メタデータ、`Report` / `Table`、`Auto` / `Fill`、`render` エントリ |
+| ページ | `core/page.py` | `Page` / `Margin`、用紙 `PaperSize`(`A4` 等)、ヘッダ / フッタの差し込みの解釈 |
 | 単位 | `core/units.py` | `mm` / `pt` → `Length` 値オブジェクト(内部基準単位は pt 予定) |
 | overflow | `core/overflow.py` | `Wrap` / `Shrink` と、クラス参照→インスタンスの `normalize` |
 | solver | `core/solver.py` | `resolve_column_widths` / `resolve_row_heights` / `resolve_page_breaks` / `solve` |

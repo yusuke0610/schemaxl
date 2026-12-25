@@ -9,7 +9,6 @@ dynamic version でここを読む)。
 from schemaxl.backends.base import Backend
 from schemaxl.core.check import check
 from schemaxl.core.model import (
-    A4,
     Auto,
     Fill,
     Layout,
@@ -17,19 +16,25 @@ from schemaxl.core.model import (
     Table,
 )
 from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
+from schemaxl.core.page import A3, A4, B5, Letter, Margin, Page
 from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.style import HeaderStyle
 from schemaxl.core.units import mm, pt
 from schemaxl.fonts import FontMetricsMeasurer
 
 __all__ = [
+    "A3",
     "A4",
+    "B5",
     "Auto",
     "Backend",
     "Fill",
     "FontMetricsMeasurer",
     "HeaderStyle",
     "Layout",
+    "Letter",
+    "Margin",
+    "Page",
     "PlacementPlan",
     "Report",
     "Shrink",
