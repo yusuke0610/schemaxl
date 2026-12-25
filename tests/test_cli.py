@@ -4,6 +4,7 @@
 終了コード(0 / 1 / 2)の配線を確かめる。
 """
 
+import io
 import json
 import textwrap
 import uuid
@@ -15,7 +16,7 @@ from schemaxl.cli import main
 REPORTS = textwrap.dedent(
     """
     from typing import Annotated
-    from pydantic import BaseModel, Field
+    from pydantic import AfterValidator, BaseModel, Field
     from schemaxl import A4, Auto, Layout, Report, Shrink, Table, Wrap, mm
 
     class OkRow(BaseModel):
@@ -54,6 +55,19 @@ REPORTS = textwrap.dedent(
         name: Annotated["Missing", Layout(header="名")]
 
     class UnknownName(Report[UnknownNameRow]):
+        page = A4(margin=mm(15))
+        body = Table()
+
+    def noisy(value: str) -> str:
+        print("validating")
+        return value
+
+    class NoisyRow(BaseModel):
+        name: Annotated[
+            str, Field(max_length=5), AfterValidator(noisy), Layout(header="名", overflow=Wrap())
+        ]
+
+    class Noisy(Report[NoisyRow]):
         page = A4(margin=mm(15))
         body = Table()
 
@@ -174,3 +188,21 @@ def test_docs_exits_two_for_bad_targets(module, capsys, name) -> None:
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("schemaxl docs: ")
+
+
+@pytest.mark.parametrize("command", ["check", "docs"])
+def test_output_printed_by_a_validator_does_not_mix_with_the_result(
+    module, capsys, command
+) -> None:
+    assert main([command, f"{module}:Noisy"]) == 0
+    captured = capsys.readouterr()
+    assert "validating" not in captured.out
+    assert "validating" in captured.err
+
+
+@pytest.mark.parametrize("command", ["check", "docs"])
+def test_output_that_cannot_be_encoded_is_not_a_usage_error(module, monkeypatch, command) -> None:
+    # 終了コード 2(宣言の誤り)にはしない。
+    monkeypatch.setattr("sys.stdout", io.TextIOWrapper(io.BytesIO(), encoding="ascii"))
+    with pytest.raises(UnicodeEncodeError):
+        main([command, f"{module}:WarnOnly"])

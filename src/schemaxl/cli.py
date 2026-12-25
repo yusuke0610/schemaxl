@@ -98,20 +98,16 @@ def _print_error(args: argparse.Namespace, error: Exception) -> None:
     print(f"schemaxl {args.command}: {type(error).__name__}: {error}", file=sys.stderr)
 
 
-def _run_check(args: argparse.Namespace, report: type[Report[Any]]) -> int:
+def _run_check(args: argparse.Namespace, report: type[Report[Any]]) -> tuple[str, int]:
     findings = check(report)
     render = _render_json if args.format == "json" else _render_text
-    print(render(args.target, findings))
-
     has_errors = any(is_error(finding) for finding in findings)
-    if has_errors or (args.strict and findings):
-        return EXIT_FINDINGS
-    return EXIT_OK
+    failed = has_errors or (args.strict and findings)
+    return render(args.target, findings) + "\n", EXIT_FINDINGS if failed else EXIT_OK
 
 
-def _run_docs(args: argparse.Namespace, report: type[Report[Any]]) -> int:
-    print(docs(report), end="")
-    return EXIT_OK
+def _run_docs(args: argparse.Namespace, report: type[Report[Any]]) -> tuple[str, int]:
+    return docs(report), EXIT_OK
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -143,11 +139,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if report is None:
         return EXIT_USAGE
     try:
-        exit_code: int = args.run(args, report)
+        # 型注釈に書かれた検証関数も呼ばれるので、その print を結果に混ぜない。
+        with contextlib.redirect_stdout(sys.stderr):
+            result: tuple[str, int] = args.run(args, report)
     except (LayoutError, NameError, TypeError, ValueError) as error:
         # 行モデルを推論できない・型注釈の名前が見つからない・戦略の指定が不正など、宣言の誤り。
         _print_error(args, error)
         return EXIT_USAGE
+    # 書き込みの失敗(文字コードの違いなど)は宣言の誤りではないので、上の except に含めない。
+    output, exit_code = result
+    print(output, end="")
     return exit_code
 
 

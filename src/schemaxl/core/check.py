@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, Any, Literal, get_args, get_origin
+from typing import Annotated, Any, Literal, NamedTuple, get_args, get_origin
 
 from pydantic import TypeAdapter
 
@@ -193,6 +193,8 @@ def _most_lines(
 
 def _unbounded_reason(annotation: Any, metadata: list[Any]) -> str | None:
     """最悪ケースを作れない理由。数値は対象外と明記しているので警告しない(None)。"""
+    if annotation is None:
+        return "Pydantic のモデルではない行モデルの列は、収まるかを静的に検証できない"
     if annotation is str and _max_length(metadata) is not None:
         return "pattern 等の制約を満たす最長の文字列を作れず、収まるかを静的に検証できない"
     if annotation is str:
@@ -273,14 +275,21 @@ def check(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> 
     選ぶ。それらより広く測る文字があると、その文字だけで埋めた値までは保証しない。
     型注釈の制約(`pattern` 等)や変換は考慮するが、`@field_validator` は考慮しない。
     """
-    findings, _ = worst_case(report, measure=measure)
-    return findings
+    return worst_case(report, measure=measure).findings
 
 
-def worst_case(
-    report: type[Report[Any]], *, measure: TextMeasurer | None = None
-) -> tuple[list[LayoutWarning], PlacementPlan | None]:
-    """`check` の結果と、最悪ケースの行を並べた配置計画を返す。解けなければ計画は None。"""
+class WorstCase(NamedTuple):
+    """`check` の結果と、その元になった最悪ケース。"""
+
+    findings: list[LayoutWarning]
+    # 最悪ケースの行を並べた配置計画。解けなければ None。
+    plan: PlacementPlan | None
+    # すべての列の最悪ケースを作れたか。警告を出さない数値の列も、作れない列に数える。
+    complete: bool
+
+
+def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> WorstCase:
+    """最悪ケースの行を作り、solver に通す。"""
     # solver は model に依存するので、循環 import 回避で遅延 import する。
     from schemaxl.core.solver import resolve_column_widths, solve, usable_width_pt
 
@@ -296,6 +305,7 @@ def worst_case(
         if finding is not None:
             findings.append(finding)
         candidates[column.field_name] = values
+    complete = all(candidates.values())
 
     try:
         # 折り返しの行数が最大になる文字列は列幅しだいなので、先に列幅を決めてから作る。
@@ -318,9 +328,9 @@ def worst_case(
                 overage_pt=error.overage_pt,
             )
         )
-        return findings, None
+        return WorstCase(findings, None, complete)
 
-    return findings + _summarize(plan.warnings), plan
+    return WorstCase(findings + _summarize(plan.warnings), plan, complete)
 
 
 def _rows(candidates: dict[str, list[Any]]) -> list[dict[str, Any]]:

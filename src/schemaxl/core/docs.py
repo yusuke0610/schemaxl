@@ -12,18 +12,26 @@ import inspect
 import re
 import types
 import typing
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, MutableSequence, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Any, Literal, get_args, get_origin
 
-from schemaxl.core.check import is_error, worst_case
-from schemaxl.core.errors import WARNING_UNBOUNDED, LayoutError, LayoutWarning
-from schemaxl.core.fields import field_annotation, field_info, unwrap
+from pydantic.fields import FieldInfo
+
+from schemaxl.core.check import WorstCase, is_error, worst_case
+from schemaxl.core.errors import LayoutError, LayoutWarning
+from schemaxl.core.fields import field_info, unwrap
 from schemaxl.core.model import DEFAULT_JOIN, Auto, Column, Fill, Layout, Report, Table, columns_of
-from schemaxl.core.overflow import DEFAULT_FONT_PT, Shrink, TextMeasurer, Truncate, Wrap
+from schemaxl.core.overflow import (
+    DEFAULT_FONT_PT,
+    Shrink,
+    TextMeasurer,
+    Truncate,
+    Wrap,
+    default_measure,
+)
 from schemaxl.core.page import Page
-from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.style import DEFAULT_LINE_HEIGHT
 from schemaxl.core.units import Length
 
@@ -41,7 +49,7 @@ _BORDERS = {"hair": "極細線", "thin": "細線", "medium": "中線"}
 
 def _text(value: str) -> str:
     """文字列を、表の中でもそのまま表示される Markdown にする。"""
-    escaped = re.sub(r"([\\`*_\[\]<>|~#])", r"\\\1", value)
+    escaped = re.sub(r"([\\`*_\[\]<>|~#&])", r"\\\1", value)
     return re.sub(r"\r\n|\r|\n", "<br>", escaped)
 
 
@@ -72,7 +80,16 @@ class _Field:
     column: Column
     annotation: Any
     metadata: list[Any]
-    info: Any
+    info: FieldInfo
+
+
+def _read_field(model: type[Any], column: Column) -> _Field:
+    info = field_info(model, column.field_name)
+    if info is None:  # Pydantic のモデルではない行モデル(dataclass など)
+        hint = typing.get_type_hints(model, include_extras=True)[column.field_name]
+        info = FieldInfo.from_annotation(hint)
+    annotation, metadata = unwrap(info.annotation)
+    return _Field(column, annotation, [*metadata, *info.metadata], info)
 
 
 def _length(length: Length) -> str:
@@ -80,7 +97,7 @@ def _length(length: Length) -> str:
 
 
 def _type(annotation: Any) -> str:
-    """型の表示名。`Optional` と `Annotated` は外す(空欄可かどうかは制約の側に書く)。"""
+    """型の表示名。いちばん外側の `Optional` は外す(空欄可かどうかは制約の側に書く)。"""
     annotation, _ = unwrap(annotation)
     if annotation is Ellipsis:
         return "..."
@@ -91,14 +108,45 @@ def _type(annotation: Any) -> str:
         return " | ".join(_type(arg) for arg in args if arg is not type(None))
     if origin is not None:
         name = getattr(origin, "__name__", str(origin))
-        return f"{name}[{', '.join(_type(arg) for arg in args)}]"
+        return f"{name}[{', '.join(map(_element_type, args))}]"
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return " / ".join(str(member.value) for member in annotation)
     return getattr(annotation, "__name__", str(annotation))
 
 
-def _is_sequence(annotation: Any) -> bool:
-    return (get_origin(annotation) or annotation) in (list, tuple, set)
+def _element_type(annotation: Any) -> str:
+    """`list[...]` などの中の型の表示名。`None` を許すことも、ここにしか書けないので残す。"""
+    if annotation is type(None):
+        return "None"
+    return f"{_type(annotation)} | None" if _accepts_none(annotation) else _type(annotation)
+
+
+def _is_collection(annotation: Any) -> bool:
+    """件数を数える型か(`max_length` が文字数ではなく件数になる)。"""
+    kind = get_origin(annotation) or annotation
+    return (
+        isinstance(kind, type)
+        and issubclass(kind, Collection)
+        and not issubclass(kind, (str, bytes))
+    )
+
+
+def _branches(annotation: Any) -> list[Any]:
+    """`A | B` の選択肢(None を除く)。`A | B` でなければ空。"""
+    if get_origin(annotation) not in (typing.Union, types.UnionType):
+        return []
+    return [arg for arg in get_args(annotation) if arg is not type(None)]
+
+
+def _is_joined(annotation: Any) -> bool:
+    """区切り文字で結合してセルに書く値を取りうるか(`to_cell_value` が結合するのは list と tuple)。"""
+    annotation, _ = unwrap(annotation)
+    kind = get_origin(annotation) or annotation
+    if kind in (Sequence, MutableSequence):  # Pydantic は list か tuple のまま受け取る
+        return True
+    if isinstance(kind, type) and issubclass(kind, (list, tuple)):
+        return True
+    return any(map(_is_joined, _branches(annotation)))
 
 
 def _accepts_none(annotation: Any) -> bool:
@@ -126,7 +174,7 @@ _CONSTRAINTS: dict[str, Callable[[Any, str], str]] = {
 
 def _constraints(annotation: Any, metadata: Iterable[Any]) -> list[str]:
     """データ制約の説明。表示の仕方を知らない制約は、黙って落とさず型の名前を載せる。"""
-    unit = "件" if _is_sequence(annotation) else "文字"
+    unit = "件" if _is_collection(annotation) else "文字"
     known: dict[str, str] = {}
     unknown: list[str] = []
 
@@ -149,15 +197,19 @@ def _constraints(annotation: Any, metadata: Iterable[Any]) -> list[str]:
                 unknown.append(_code(type(item).__name__))
 
     read(metadata)
-    return [*(known[name] for name in _CONSTRAINTS if name in known), *unknown]
+    shown = [*(known[name] for name in _CONSTRAINTS if name in known), *unknown]
+    # 中の型に付いた制約は、何に対するものかを添える。
+    if _is_collection(annotation):
+        for arg in get_args(annotation):
+            shown += [f"要素は{text}" for text in _constraints(*unwrap(arg))]
+    for arg in _branches(annotation):
+        shown += [f"{_text(_type(arg))} は{text}" for text in _constraints(*unwrap(arg))]
+    return shown
 
 
 def _constraint_text(item: _Field) -> str:
     shown = _constraints(item.annotation, item.metadata)
-    if _is_sequence(item.annotation):
-        for arg in get_args(item.annotation):
-            shown += [f"要素は{text}" for text in _constraints(*unwrap(arg))]
-    if _accepts_none(getattr(item.info, "annotation", None)):
+    if _accepts_none(item.info.annotation):
         shown.append("空欄可")
     return "、".join(shown) or _NONE
 
@@ -203,7 +255,7 @@ def _align(item: _Field) -> str:
 
 
 def _join(item: _Field) -> str:
-    if not _is_sequence(item.annotation):
+    if not _is_joined(item.annotation):
         return _NONE
     join = item.column.join if item.column.join is not None else DEFAULT_JOIN
     return _code(join) if join else "なし"
@@ -226,15 +278,12 @@ _ITEMS: tuple[tuple[str, Callable[[_Field], str], bool], ...] = (
     ),
     ("配置", _align, False),
     ("太字", lambda item: "○" if item.column.bold else _NONE, False),
-    ("説明", lambda item: _text(getattr(item.info, "description", None) or "") or _NONE, False),
+    ("説明", lambda item: _text(item.info.description or "") or _NONE, False),
 )
 
 
 def _column_table(model: type[Any], columns: list[Column]) -> list[str]:
-    fields = [
-        _Field(column, *field_annotation(model, column), field_info(model, column.field_name))
-        for column in columns
-    ]
+    fields = [_read_field(model, column) for column in columns]
     shown: list[tuple[str, list[str]]] = []
     for title, value, always in _ITEMS:
         values = [value(item) for item in fields]
@@ -255,26 +304,31 @@ def _margin(page: Page) -> str:
 
 
 def _rows_per_page(
-    page: Page, table: Table, findings: list[LayoutWarning], worst: PlacementPlan | None
+    page: Page, table: Table, worst: WorstCase, measure: TextMeasurer | None
 ) -> str | None:
-    """1 ページに入る行数の見積もり。改ページの計算は solver に任せる。"""
-    from schemaxl.core.solver import resolve_page_breaks
+    """1 ページに入る行数の見積もり。見出しの高さも改ページも solver に計算させる。"""
+    from schemaxl.core.solver import resolve_page_breaks, solve
 
-    def count(row_pt: float, header_pt: float | None) -> int:
+    def count(row_pt: float, header_pt: float, limit: int) -> int:
+        """高さ `row_pt` の行が 1 ページ目に入る数。`limit` 行を超える分は数えない。"""
         # 0 行目から始めて最初に改ページする行の番号が、1 ページ目に入る行数。
-        enough = int(page.printable_size_pt()[1] / row_pt) + 2
+        enough = min(int(page.printable_size_pt()[1] / row_pt) + 2, limit + 1)
         heights = dict.fromkeys(range(enough), row_pt)
-        return resolve_page_breaks(table, heights, page, header_height_pt=header_pt)[0]
+        breaks = resolve_page_breaks(table, heights, page, header_height_pt=header_pt)
+        return breaks[0] if breaks else limit
 
+    row_pt = DEFAULT_FONT_PT * table.line_height
     try:
-        most = count(DEFAULT_FONT_PT * table.line_height, None)
+        # 行が無ければ Auto の列が見出しぶんの幅で済むので、見出しは最も低くなる。
+        empty = solve(page, table, [], measure=measure if measure is not None else default_measure)
+        most = count(row_pt, empty.row_heights[1], int(page.printable_size_pt()[1] / row_pt) + 1)
     except LayoutError:
         return None
     shown = f"最大 {most} 行(どの行も 1 行に収まる場合)"
-    # 上限の分からない列があると、最も少ない場合は見積もれない。
-    if worst is not None and all(finding.kind != WARNING_UNBOUNDED for finding in findings):
-        header_pt, *rows_pt = (worst.row_heights[row] for row in sorted(worst.row_heights))
-        fewest = count(max(rows_pt), header_pt)
+    # 最悪ケースの分からない列があると、最も少ない場合は見積もれない。
+    if worst.plan is not None and worst.complete:
+        header_pt, *rows_pt = (height for _, height in sorted(worst.plan.row_heights.items()))
+        fewest = count(max(rows_pt), header_pt, most)
         if fewest < most:
             shown += f"、最小 {fewest} 行(どの行も最も高くなる場合)"
     return shown
@@ -328,16 +382,16 @@ def docs(report: type[Report[Any]], *, measure: TextMeasurer | None = None) -> s
     """
     model = report._row_model()
     table = report.body if report.body.bind is not None else replace(report.body, bind=model)
-    findings, worst = worst_case(report, measure=measure)
+    worst = worst_case(report, measure=measure)
     title, *rest = inspect.cleandoc(report.__doc__ or report.__name__).split("\n", 1)
     sections = [
         [f"# {_text(title)}"],
         ["\n".join(rest).strip()],
-        _summary(report.page, table, _rows_per_page(report.page, table, findings, worst)),
+        _summary(report.page, table, _rows_per_page(report.page, table, worst, measure)),
         ["## 列"],
         _column_table(model, columns_of(model)),
     ]
-    if findings:
-        sections += [["## 確認事項"], [_finding(finding) for finding in findings]]
+    if worst.findings:
+        sections += [["## 確認事項"], [_finding(finding) for finding in worst.findings]]
     blocks = ("\n".join(section) for section in sections)
     return "\n\n".join(block for block in blocks if block) + "\n"

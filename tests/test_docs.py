@@ -1,5 +1,7 @@
 """仕様書(Markdown)の生成のテスト。I/O なし。"""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
 from typing import Annotated, Literal
@@ -116,6 +118,9 @@ def test_types_and_constraints_are_described() -> None:
         j: Annotated[Annotated[str, Field(max_length=7)] | None, Layout(header="j")]
         k: Annotated[int | str, Layout(header="k")]
         m: Annotated[tuple[int, ...], Layout(header="m")]
+        n: Annotated[list[str | None] | None, Layout(header="n")]
+        o: Annotated[Annotated[str, Field(max_length=5)] | int | None, Layout(header="o")]
+        p: Annotated[set[int], Field(max_length=2), Layout(header="p")]
 
     columns = _columns(_docs(Row).replace("\\|", "¦"))
     assert [(c["型"], c["データの制約"]) for c in columns] == [
@@ -130,6 +135,9 @@ def test_types_and_constraints_are_described() -> None:
         ("str", "最大 7 文字、空欄可"),
         ("int ¦ str", "—"),
         ("tuple\\[int, ...\\]", "—"),
+        ("list\\[str ¦ None\\]", "空欄可"),
+        ("str ¦ int", "str は最大 5 文字、空欄可"),
+        ("set\\[int\\]", "最大 2 件"),
     ]
 
 
@@ -210,6 +218,73 @@ def test_the_rows_of_a_page_match_the_page_breaks_of_the_plan() -> None:
     ) in docs(R).splitlines()
 
 
+def test_a_header_that_wraps_takes_its_real_height() -> None:
+    class Row(BaseModel):
+        a: Annotated[int, Layout(header="あ" * 10, width=Auto(max=mm(25)), overflow=Wrap())]
+
+    class R(Report[Row]):
+        page = A4(margin=mm(15))
+        body = Table()
+
+    most = R.plan([{"a": 1}] * 100).page_breaks[0].before_row - 2
+    assert most == 48
+    assert f"- 1 ページの行数: 最大 {most} 行(どの行も 1 行に収まる場合)" in docs(R).splitlines()
+
+
+def test_the_fewest_rows_are_omitted_when_a_column_was_not_analyzed() -> None:
+    # 数値の列は最悪ケースを作らない。桁数が多いと Fill の列が狭まり、行はさらに高くなりうる。
+    class Text(BaseModel):
+        b: Annotated[str, Field(max_length=200), Layout(header="b", width=Fill, overflow=Wrap())]
+
+    class WithNumber(Text):
+        a: Annotated[int, Layout(header="a")]
+
+    assert "最小" in _docs(Text)
+    assert "最小" not in _docs(WithNumber)
+
+
+def test_a_tiny_shrink_limit_does_not_exhaust_memory() -> None:
+    class Row(BaseModel):
+        a: Annotated[
+            str,
+            Field(max_length=5),
+            Layout(header="a", width=Auto(max=mm(10)), overflow=Shrink(min_pt=1e-12)),
+        ]
+
+    class R(Report[Row]):
+        page = A4(margin=mm(15))
+        body = Table(line_height=1)
+
+    # どれだけ縮めても入らない計測器。行の高さが下限の 1e-12pt になる。
+    text = docs(R, measure=lambda text, font_pt: 1e6 if text else 0.0)
+    assert "最大 " in text and "最小" not in text
+
+
+def test_a_dataclass_row_model_shows_its_types() -> None:
+    @dataclass
+    class Row:
+        a: Annotated[str | None, Field(max_length=5, description="氏名"), Layout(header="a")]
+
+    text = _docs(Row)
+    [column] = _columns(text)
+    assert (column["型"], column["データの制約"]) == ("str", "最大 5 文字、空欄可")
+    assert column["説明"] == "氏名"
+    assert "a: Pydantic のモデルではない行モデルの列は" in text
+
+
+def test_only_joined_values_show_a_separator() -> None:
+    # セルの値にするとき結合するのは list と tuple だけ。
+    class Row(BaseModel):
+        a: Annotated[str | list[str], Layout(header="a", join="/")]
+        b: Annotated[set[str], Layout(header="b", join="/")]
+        c: Annotated[Sequence[str] | None, Layout(header="c", join="/")]
+        d: Annotated[tuple[int, int], Layout(header="d", join="/")]
+        e: Annotated[str, Layout(header="e", join="/")]
+
+    shown = [column["区切り文字"] for column in _columns(_docs(Row).replace("\\|", "¦"))]
+    assert shown == ["`/`", "—", "`/`", "`/`", "—"]
+
+
 def test_findings_that_would_stop_rendering_are_marked() -> None:
     class Row(BaseModel):
         a: Annotated[
@@ -236,7 +311,13 @@ def test_an_unsolvable_layout_is_still_documented() -> None:
 
 @pytest.mark.parametrize(
     ("header", "shown"),
-    [("a|b", r"a\|b"), ("*重要*", r"\*重要\*"), ("一\n二", "一<br>二"), ("<b>", r"\<b\>")],
+    [
+        ("a|b", r"a\|b"),
+        ("*重要*", r"\*重要\*"),
+        ("一\n二", "一<br>二"),
+        ("<b>", r"\<b\>"),
+        ("&copy;", r"\&copy;"),
+    ],
 )
 def test_text_does_not_break_the_markdown(header, shown) -> None:
     class Row(BaseModel):
