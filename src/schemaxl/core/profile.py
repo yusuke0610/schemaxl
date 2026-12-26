@@ -414,16 +414,15 @@ def _misfits(
         return resolve_row_sizes(table, some, widths, measure=measure)
 
     def tallest(row: Any) -> str:
-        """いちばん高いセルの列。`SplitBlock` の列は分けられるので、原因にならない。"""
+        """いちばん高いセルの列。`SplitBlock` の列は、書き始めるのに要る 2 行までしか数えない。"""
 
         def line_count(column: Column) -> int:
             cell = cell_value(column, row)
-            if isinstance(column.overflow, SplitBlock):
-                return 0
             if not isinstance(column.overflow, Wrap) or not cell.wrappable:
                 return 1
             width_pt = usable_width_pt(widths[column.index])
-            return len(fit(cell.display, width_pt, column.overflow, measure=measure).lines)
+            count = len(fit(cell.display, width_pt, column.overflow, measure=measure).lines)
+            return min(count, 2) if isinstance(column.overflow, SplitBlock) else count
 
         return max(columns, key=line_count).field_name
 

@@ -615,7 +615,8 @@ class _ResolvedCell:
     """1 セルの確定結果。warnings は座標つきで plan へ積む。
 
     `text` はセルに書く文字列、`lines` はそれを折り返した後の、描く文字の行。`spans` は、途中で
-    分けられるセル(`SplitBlock`)の `lines` それぞれの、`text` での範囲。
+    分けられるセル(`SplitBlock`)の `lines` それぞれの、`text` での範囲。`overages_pt` は、その
+    セルに幅を超える行があるときの、`lines` それぞれが幅を超える量(超えなければ 0 以下)。
     """
 
     text: str
@@ -624,6 +625,7 @@ class _ResolvedCell:
     lines: tuple[str, ...]
     warnings: tuple[LayoutWarning, ...] = ()
     spans: tuple[tuple[int, int], ...] = ()
+    overages_pt: tuple[float, ...] = ()
 
     def height_pt(self, line_height: float) -> float:
         """このセルを収めるのに要る高さ pt。`line_height` は `Table.line_height`。"""
@@ -634,15 +636,26 @@ class _ResolvedCell:
         return None if self.lines == (self.text,) else self.lines
 
     def part(self, start: int, end: int) -> _ResolvedCell | None:
-        """`lines` の一部だけを書くセル。その範囲に行が無ければ None。切れ目の空白と改行は落とす。"""
+        """`lines` の一部だけを書くセル。その範囲に行が無ければ None。切れ目の空白と改行は落とす。
+
+        警告は、幅を超える行がその範囲にあるときだけ残す。ほかの部分の警告を付けると、出力先が
+        実際の見切れを、知らされていたものと取り違える。
+        """
         spans = self.spans[start:end]
         if not spans:
             return None
+        overage_pt = max(self.overages_pt[start:end], default=0.0)
         return replace(
             self,
             text=self.text[spans[0][0] : spans[-1][1]],
             lines=self.lines[start:end],
             spans=spans,
+            overages_pt=self.overages_pt[start:end],
+            warnings=(
+                tuple(replace(warning, overage_pt=overage_pt) for warning in self.warnings)
+                if overage_pt > 0
+                else ()
+            ),
         )
 
 
@@ -729,6 +742,11 @@ def _resolve_text(
         lines=(result.lines if isinstance(column.overflow, Wrap) else (_one_line(shown),)),
         warnings=warnings,
         spans=result.spans if isinstance(column.overflow, SplitBlock) else (),
+        overages_pt=(
+            tuple(measure(line, result.font_pt) - width_pt for line in result.lines)
+            if result.warnings and isinstance(column.overflow, SplitBlock)
+            else ()
+        ),
     )
 
 
@@ -797,14 +815,16 @@ class _SheetRow:
         if part.lines is None and span == 1 and all(c.row == first_row for c in self.cells):
             return self
         cells = [replace(cell, row=first_row, row_span=span) for cell in self.cells]
-        empty = set()
+        warnings = list(self.warnings)
         if part.lines is not None:
             for n, cell in enumerate(cells):
                 if cell.col not in self.split:
                     continue
                 resolved = self.split[cell.col].part(*part.lines)
+                warnings = [warning for warning in warnings if warning.col != cell.col]
+                if resolved is not None:
+                    warnings += resolved.warnings
                 if resolved is None:
-                    empty.add(cell.col)
                     cells[n] = replace(cell, value=None, lines=None)
                 elif resolved != self.split[cell.col]:
                     cells[n] = replace(cell, value=resolved.text, lines=resolved.placed_lines())
@@ -812,11 +832,7 @@ class _SheetRow:
             self,
             height_pt=part.height_pt,
             cells=tuple(cells),
-            warnings=tuple(
-                replace(warning, row=first_row)
-                for warning in self.warnings
-                if warning.col not in empty
-            ),
+            warnings=tuple(replace(warning, row=first_row) for warning in warnings),
         )
 
 

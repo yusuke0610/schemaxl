@@ -63,7 +63,7 @@ def lines(count: int) -> str:
 
 
 def table(bind: type[BaseModel] = Row, **options: Any) -> Table:
-    return Table(bind=bind, repeat_header=True, border="thin", **options)
+    return Table(bind=bind, border="thin", **{"repeat_header": True, **options})
 
 
 def column(plan: PlacementPlan, col: int) -> list[Any]:
@@ -124,9 +124,13 @@ def test_a_row_over_the_excel_limit_is_merged_but_not_divided() -> None:
     assert plan.row_heights[2] == plan.row_heights[3] == pytest.approx(35 * LINE_PT / 2)
 
 
-def test_a_row_longer_than_a_page_continues_with_the_other_values_repeated() -> None:
+@pytest.mark.parametrize("repeat_header", [True, False])
+def test_a_row_longer_than_a_page_continues_with_the_other_values_repeated(
+    repeat_header: bool,
+) -> None:
     text = lines(130)
-    plan = solve(PAGE, table(), [Row(name="前"), Row(memo=text, age=6), Row(name="後")])
+    rows = [Row(name="前"), Row(memo=text, age=6), Row(name="後")]
+    plan = solve(PAGE, table(repeat_header=repeat_header), rows)
     assert_sound(plan)
     assert column(plan, NAME) == ["前", "見本", "見本", "見本", "後"]
     assert column(plan, AGE) == [5, 6, 6, 6, 5]
@@ -148,11 +152,18 @@ def test_a_row_is_not_started_where_only_one_line_fits() -> None:
         assert len(paragraphs(first)) == (room if left == 1 else 2)
 
 
-def test_a_row_that_fits_a_page_is_moved_rather_than_divided() -> None:
-    plan = solve(PAGE, table(), [Row(memo=lines(20)), Row(memo=lines(40))])
-    assert_sound(plan)
-    assert column(plan, MEMO) == [lines(20), lines(40)]
-    assert len(plan.page_breaks) == 1
+@pytest.mark.parametrize("repeat_header", [True, False])
+def test_a_row_that_fits_a_page_is_moved_rather_than_divided(repeat_header: bool) -> None:
+    # 見出しを繰り返さなければ、2 ページ目以降は見出しのぶんも使える。
+    fits = math.floor(PAGE.printable_size_pt()[1] / LINE_PT) - repeat_header
+    for count, pages in ((fits, 2), (fits + 1, 2)):
+        rows = [Row(memo=lines(20)), Row(memo=lines(count))]
+        plan = solve(PAGE, table(repeat_header=repeat_header), rows)
+        assert_sound(plan)
+        pieces = column(plan, MEMO)
+        assert (pieces == [lines(20), lines(count)]) is (count == fits)
+        assert "\n".join(pieces[1:]) == lines(count)
+        assert len(plan.page_breaks) == pages - 1
 
 
 def test_the_first_row_is_divided_to_stay_below_the_title() -> None:
@@ -208,6 +219,28 @@ def test_warnings_point_at_every_place_the_value_is_written() -> None:
     assert [sources[row] for row in cells] == [1, 1]
 
 
+def test_only_the_part_with_a_wide_character_is_warned() -> None:
+    model = create_model(
+        "Wide",
+        memo=(
+            Annotated[
+                str,
+                Layout(header="h", width=Auto(min=pt(12), max=pt(12)), overflow=SplitBlock()),
+            ],
+            ...,
+        ),
+    )
+    text = "\n".join(["a"] * 59 + ["漢"])
+    plan = solve(PAGE, table(model), [{"memo": text}, {"memo": "漢"}, {"memo": "a"}])
+    first, second, third, _ = (cell.row for cell in plan.cells[1:])
+    assert [(w.row, w.col, w.kind) for w in plan.warnings] == [
+        (second, 1, "overflow"),
+        (third, 1, "overflow"),
+    ]
+    assert first == 2
+    assert plan.warnings[0].overage_pt == plan.warnings[1].overage_pt
+
+
 def test_the_total_is_not_affected() -> None:
     class Counted(Row):
         age: Annotated[int, Layout(header="年齢", total="sum")] = 5
@@ -226,7 +259,8 @@ def test_random_texts_are_written_completely() -> None:
             Row(memo="".join(rng.choices(words, k=rng.choice([3, 60, 900]))))
             for _ in range(rng.randint(1, 5))
         ]
-        plan, sources = solve_rows(PAGE, table(line_height=rng.choice([1.2, 1.5])), rows)
+        declared = table(line_height=rng.choice([1.2, 1.5]), repeat_header=rng.random() < 0.5)
+        plan, sources = solve_rows(PAGE, declared, rows)
         assert_sound(plan)
         width_pt = usable_width_pt(plan.column_widths[MEMO])
         for n, row in enumerate(rows):
@@ -289,6 +323,15 @@ def test_profile_counts_data_rows() -> None:
     ]
     found = {(f.kind, f.field_name): f.rows for f in profile(NarrowReport, rows).findings}
     assert found == {("overflow", "name"): (1, 3), ("layout_error", "fixed"): (2,)}
+
+
+def test_profile_names_the_column_that_needs_two_lines_to_start() -> None:
+    class Titled(Report[Row]):
+        page = PAGE
+        body = (Spacer(pt(400)), Spacer(pt(325)), Table(repeat_header=True))
+
+    [finding] = profile(Titled, [{"memo": lines(3)}, {"memo": "可"}]).findings
+    assert (finding.kind, finding.field_name, finding.rows) == ("layout_error", "memo", (0,))
 
 
 def test_the_excel_file_has_merged_cells_within_pages(tmp_path) -> None:
