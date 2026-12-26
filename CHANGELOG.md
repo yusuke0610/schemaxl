@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+## [0.1.0]
+
+最初の公開版。Changed と Fixed は、公開していない開発版 0.1.0.dev0 からの違い。
+
 ### Added
 
 - overflow 戦略 `SplitBlock`: `Wrap` と同じように折り返し、1 ページに入らない行だけを次のページに続ける
