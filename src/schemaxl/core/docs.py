@@ -38,6 +38,7 @@ from schemaxl.core.model import (
 from schemaxl.core.overflow import (
     DEFAULT_FONT_PT,
     Shrink,
+    SplitBlock,
     TextMeasurer,
     Truncate,
     Wrap,
@@ -245,6 +246,8 @@ def _overflow(item: _Field) -> str:
     strategy = item.column.overflow
     if strategy is None:
         return _NONE
+    if isinstance(strategy, SplitBlock):
+        return "折り返す(1 ページに入らなければ、次のページに続ける)"
     if isinstance(strategy, Wrap):
         return "折り返す"
     if isinstance(strategy, Shrink):
@@ -337,24 +340,28 @@ def _rows_per_page(
     表の前にブロックがあれば 1 ページ目は少なくなるので、2 ページ目以降の行数を見積もる。
     """
     from schemaxl.core.solver import (
+        RowSize,
         key_value_labels,
         resolve_column_widths,
         resolve_header_height,
-        resolve_page_breaks,
+        resolve_row_parts,
     )
 
     measure = measure if measure is not None else default_measure
 
     table = body.table
 
-    def count(row_pt: float, header_pt: float, limit: int) -> int:
-        """高さ `row_pt` の行が 1 ページ目に入る数。`limit` 行を超える分は数えない。"""
+    def count(size: RowSize, header_pt: float, limit: int) -> int:
+        """大きさ `size` の行が 1 ページ目に入る数。`limit` 行を超える分は数えない。
+
+        1 行が 1 ページに入らず、次のページに続くなら 0。
+        """
         if body.before and not table.repeat_header:
             header_pt = 0.0  # 見出しは 1 ページ目にしか無い
         # 0 行目から始めて最初に改ページする行の番号が、1 ページ目に入る行数。
-        heights = dict.fromkeys(range(limit + 1), row_pt)
-        breaks = resolve_page_breaks(table, heights, page, header_height_pt=header_pt)
-        return breaks[0] if breaks else limit
+        sizes = dict.fromkeys(range(limit + 1), size)
+        parts = resolve_row_parts(table, sizes, page, header_height_pt=header_pt)
+        return next((part.index for part in parts if part.new_page), limit)
 
     row_pt = DEFAULT_FONT_PT * table.line_height
     try:
@@ -363,15 +370,17 @@ def _rows_per_page(
             table, [], page, measure=measure, labels=key_value_labels(body)
         )
         header_pt = resolve_header_height(table, widths, measure=measure)
-        most = count(row_pt, header_pt, int(page.printable_size_pt()[1] / row_pt) + 1)
+        most = count(RowSize(row_pt), header_pt, int(page.printable_size_pt()[1] / row_pt) + 1)
     except LayoutError:
         return None
     shown = f"最大 {most} 行(どの行も 1 行に収まる場合)"
     # 最悪ケースの分からない列があると、最も少ない場合は見積もれない。
     if worst.heights is not None and worst.complete:
-        header_pt, highest_pt = worst.heights
-        fewest = count(highest_pt, header_pt, most)
-        if fewest < most:
+        header_pt, highest = worst.heights
+        fewest = count(highest, header_pt, most)
+        if fewest == 0:
+            shown += "。1 ページに入らない行は、次のページに続ける"
+        elif fewest < most:
             shown += f"、最小 {fewest} 行(どの行も最も高くなる場合)"
     return shown
 

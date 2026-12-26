@@ -32,7 +32,14 @@ from schemaxl.core.errors import (
     LayoutWarning,
     SchemaxlWarning,
 )
-from schemaxl.core.overflow import OverflowStrategy, TextMeasurer, Wrap, default_measure, normalize
+from schemaxl.core.overflow import (
+    OverflowStrategy,
+    SplitBlock,
+    TextMeasurer,
+    Wrap,
+    default_measure,
+    normalize,
+)
 from schemaxl.core.page import Page
 from schemaxl.core.style import (
     DEFAULT_LINE_HEIGHT,
@@ -305,7 +312,11 @@ def key_value_columns(block: KeyValue) -> list[Column]:
     """
     columns = columns_of(block.bind)
     for column in columns:
-        for name, declared in (("width", column.width != Auto()), ("total", column.total)):
+        for name, declared in (
+            ("width", column.width != Auto()),
+            ("total", column.total),
+            ("SplitBlock", isinstance(column.overflow, SplitBlock)),
+        ):
             if declared:
                 raise ValueError(f"{column.field_name}: KeyValue の項目に {name} は指定できない")
     return [

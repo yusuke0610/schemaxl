@@ -75,7 +75,7 @@ Pydantic モデル(単一の真実)
 | ブロック | `core/block.py` | 表の前後に置く `Text` / `KeyValue` / `Spacer` の宣言。`Table` は `core/model.py` |
 | ページ | `core/page.py` | `Page` / `Margin`、用紙 `PaperSize`(`A4` 等)、ヘッダ / フッタの差し込みの解釈 |
 | 単位 | `core/units.py` | `mm` / `pt` → `Length` 値オブジェクト(内部基準単位は pt 予定) |
-| overflow | `core/overflow.py` | `Wrap` / `Shrink` と、クラス参照→インスタンスの `normalize` |
+| overflow | `core/overflow.py` | `Wrap` / `SplitBlock` / `Shrink` / `Truncate` と、クラス参照→インスタンスの `normalize` |
 | solver | `core/solver.py` | `resolve_column_widths` / `resolve_row_heights` / `resolve_page_breaks` / `solve` |
 | 静的検証 | `core/check.py` / `cli.py` | 最悪ケースの行を合成して `solve` に通す `check`。CLI は表示と終了コードのみ |
 | 事前検査 | `core/profile.py` | 実データを `render` と同じ検証・`solve` に通し、問題を行番号つきで集める `profile`。判定の基準を独自に書かない |
@@ -104,6 +104,9 @@ Pydantic モデル(単一の真実)
 - **シートの行は上から「表の前のブロック → ヘッダ → データ → 合計 → 表の後のブロック」。** ヘッダは
   1 行目とは限らない(`PlacementPlan.header_first_row`)。表は 1 帳票に 1 つだけで、列幅は表が決める。
   表の前のブロックは最初のデータ行と同じページに置く。
+- **データ 1 行がシートの 1 行とは限らない。** `SplitBlock` の行は、縦の結合やページの境目で複数の行に分かれる。
+  シートの行からデータの行を求めるときは、計算せず `solve_rows` の対応を使う。
+  縦に結合したセルは先頭の行だけが載っているので、`CellPlacement.row` で引く。
 - **overflow は「収まらないとき」の戦略。** `Wrap()`(折り返して行高を伸ばす)/
   `Shrink(min_pt=...)`(フォント縮小、下限あり)。引数なし戦略はクラス参照でも受け付け、
   `overflow.normalize` で必ずインスタンスへ正規化してから solver が参照する。

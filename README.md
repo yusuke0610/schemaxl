@@ -374,8 +374,18 @@ class AllergyReport(Report[AllergyRow]):
   `repeat_header` はその実高を毎ページ差し引く。
 - `overflow` … 収まらないときの戦略。`Wrap()`(折り返し)/ `Shrink(min_pt=...)`(フォント縮小、下限 pt 指定)/
   `Truncate(marker="…")`(収まる位置で切り詰めて省略記号を付す。絵文字や結合文字を途中で割らない)。
+  `SplitBlock()`(折り返し、1 ページに入らない行だけを次のページに続ける)。
   引数なしの戦略は `Wrap` / `Wrap()` どちらでも可(内部でインスタンスに正規化)。
-- **文字列中の改行が効くのは `Wrap` の列だけ。** 改行ごとに行を分けて行高を伸ばし、列幅は一番長い行で決める。
+- **所見や備考のような長文の列には `SplitBlock` を使う。** `Wrap` の行は、1 ページか Excel の行の高さの上限(409pt。
+  既定の設定で 27 行)を超えると `LayoutError` になる。`SplitBlock` は、そこまでは `Wrap` と同じで、超える行だけを次のように書く。
+  - 1 ページに入る行は、分けない。409pt を超えるなら、シートの複数の行に縦に結合したセルで書く。
+  - 1 ページに入らない行は、今のページの残りから書き始め、ページの境目で文章を分けて次のページに続ける
+    (残りに 2 行も入らなければ、次のページから書き始める)。表の前のブロックの下に入らない最初の行も、同じように分ける。
+  - 続きのページでは、**同じ行の他の列の値をもう一度書く**(どのページだけを見ても、誰の行か分かるように)。このため、
+    数値の列を Excel の `SUM` で足すと二重に数える。`Layout(total="sum")` の合計は元のデータから計算するので、影響しない。
+  - 結合したセルのある表は、Excel で並べ替えられない。ページをまたぐ文章は、2 つ以上のセルに分かれる。
+  - 他の列だけで 1 ページに入らない行は、`LayoutError` のまま。
+- **文字列中の改行が効くのは `Wrap` と `SplitBlock` の列だけ。** 改行ごとに行を分けて行高を伸ばし、列幅は一番長い行で決める。
   それ以外の列では、Excel が改行を無視して 1 行で表示する。
 - **セル値はモデルの型のまま書き出す。** `int` / `float` / `Decimal` は数値、`date` / `datetime` は日付、
   `bool` は論理値として Excel に入る(SUM・並べ替え・フィルタが効く)。`list` は `join`(既定 `"、"`)で結合した文字列。
@@ -387,7 +397,7 @@ class AllergyReport(Report[AllergyRow]):
   **列幅はこの書式で表示した文字列で測る**(`1234567` は `"1,234,567"` の幅)。表示を再現できる書式だけを
   受け付ける: `0` / `0.00` / `#,##0` / `#,##0.00` / `0%` / `0.0%` と、`yyyy-mm-dd` / `yyyy/mm/dd` / `yyyy/m/d` /
   `hh:mm` / `hh:mm:ss` とその日時の組み合わせ。それ以外は宣言時に `ValueError`。日付の既定は `yyyy-mm-dd`。
-- 数値・日付は Excel では折り返せない(収まらないと `###` になる)ため、`Wrap` 列でも折り返さず、
+- 数値・日付は Excel では折り返せない(収まらないと `###` になる)ため、`Wrap` / `SplitBlock` 列でも折り返さず、
   収まらなければレイアウト警告になる(`overflow` を宣言していない列でも同じ)。
 - **Excel が値を保てないものは、黙って壊さない。** 整数部の有効桁が 15 桁を超える `int` / `Decimal`(17 桁の ID 等)と
   1900 年より前の日付、Excel の数値の範囲(およそ 1E-308〜1E+308)を外れる数は、表示文字列のまま文字列として書く
@@ -468,7 +478,7 @@ MealReport.render(rows, "report.xlsx", info={"issued": date(2026, 9, 11), "targe
   (波かっこそのものは `{{` / `}}`)。
 - `KeyValue(Info)` … 項目名と値を 1 行ずつ書く。`Layout.header` が項目名で、1 列目に入る(`Auto` の 1 列目は
   項目名のぶんも広がる)。値は残りの列を結合したセルに書く。値は `info=` で渡し、
-  行と同じく dict でも宣言順の並びでもよい。`overflow` を省くと折り返す。`width` と `total` は指定できない。
+  行と同じく dict でも宣言順の並びでもよい。`overflow` を省くと折り返す。`width` と `total`、`SplitBlock` は指定できない。
 - `Spacer(mm(5))` … 空き。
 - `Layout(total="sum")` … 表の最後に合計行を足し、その列の合計を書く。Excel の数式ではなく計算済みの値で、
   `None` は数えない。`Table(total_label="合計")` は合計行の 1 列目に書く見出し。
@@ -517,7 +527,7 @@ Pydantic モデル(単一の真実)
 | ブロック | `core/block.py` | 表の前後に置く `Text` / `KeyValue` / `Spacer` の宣言 |
 | ページ設定 | `core/page.py` | `Page` / `Margin` と用紙(`A4` / `A3` / `B5` / `Letter`) |
 | 単位 | `core/units.py` | `mm`, `pt` などの単位型 |
-| overflow 戦略 | `core/overflow.py` | `Wrap`, `Shrink` 等の収まらないときの戦略 |
+| overflow 戦略 | `core/overflow.py` | `Wrap`, `SplitBlock`, `Shrink` 等の収まらないときの戦略 |
 | 制約解決 | `core/solver.py` | 列幅・行高・改ページの解決(**純粋関数**) |
 | 静的検証 | `core/check.py` | 最悪ケースの行を solver に通す `check`(**純粋関数**)。CLI は `cli.py` |
 | 仕様書 | `core/docs.py` | 宣言から Markdown の仕様書を作る `docs`(**純粋関数**) |
@@ -541,7 +551,7 @@ schemaxl/
 ├── .gitignore
 ├── src/
 │   └── schemaxl/
-│       ├── __init__.py             # 公開 API を re-export (Report, Table, Text, KeyValue, Spacer, Layout, HeaderStyle, FontMetricsMeasurer, PdfBackend, Page, Margin, A4, Auto, Fill, Wrap, Shrink, mm, pt)
+│       ├── __init__.py             # 公開 API を re-export (Report, Table, Text, KeyValue, Spacer, Layout, HeaderStyle, FontMetricsMeasurer, PdfBackend, Page, Margin, A4, Auto, Fill, Wrap, SplitBlock, Shrink, mm, pt)
 │       ├── fonts.py                # 実フォントの幅で測る FontMetricsMeasurer(optional extra)
 │       ├── py.typed                # 型情報を同梱する印(PEP 561)
 │       ├── core/
@@ -567,6 +577,7 @@ schemaxl/
 │   ├── test_block.py               # 表の前後のブロックと合計行(I/O なし)
 │   ├── test_page.py                # ページ設定(I/O なし)
 │   ├── test_solver.py              # 制約解決(I/O なし)
+│   ├── test_split_block.py         # 1 ページに入らない行を続ける SplitBlock
 │   ├── test_openpyxl_backend.py    # xlsx の書き出しと読み戻し
 │   ├── test_pdf_backend.py         # PDF の書き出しと読み戻し
 │   └── test_render.py              # Report.render の E2E
@@ -607,7 +618,7 @@ pip install -e ".[dev]"
 - [x] 表の前後のブロック(`Text` / `KeyValue` / `Spacer`)と合計行(#16)
 - [ ] 1 つの帳票に複数の表を置く・ブロックの入れ子・改ページ位置の指定(`break_before`)
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
-- [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
+- [x] overflow 戦略の追加: `SplitBlock`(1 ページに入らない行を次のページに続ける)(#15)
 - [x] データプロファイリング: `schemaxl.profile`(実データの制約違反と見切れを、書き出す前にまとめて検出)(#18)
 - [x] DB の `varchar(n)` と `max_length` の突き合わせ: `schemaxl.check_db`(#18)
 - [x] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援: `schemaxl.testing`(#18)

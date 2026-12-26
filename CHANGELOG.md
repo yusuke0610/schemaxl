@@ -10,6 +10,10 @@
 
 ### Added
 
+- overflow 戦略 `SplitBlock`: `Wrap` と同じように折り返し、1 ページに入らない行だけを次のページに続ける
+  (表の前のブロックの下に入らない最初の行は、1 ページに入る高さでも続ける)。Excel の行の高さの上限(409pt)を
+  超える行は、縦に結合したセルで書く。使った表では、データ行のセルも `CellPlacement.row_span` が
+  2 以上になりうるので、自作の `Backend` は縦の結合に対応する必要がある(#15)
 - `schemaxl.check_db`: DB の列の長さ(`information_schema.columns` の検索結果)と、行モデルの `max_length` を突き合わせ、
   DB にある値で `render` が失敗しうる列を見つける。DB には接続しない(#18)
 - `schemaxl.testing`: 利用する側の帳票のテスト用の部品。`extreme_rows(行モデル)` が宣言から境界の値の行を作り、
