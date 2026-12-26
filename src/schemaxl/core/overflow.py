@@ -1,6 +1,7 @@
 """overflow 戦略と、幅への収め方 (`fit`)。
 
-セル内容が割り当て幅に収まらないときの挙動を表す。Wrap / Shrink / Truncate の 3 種類。
+セル内容が割り当て幅に収まらないときの挙動を表す。Wrap / SplitBlock / Shrink / Truncate の
+4 種類。
 
 ## 文字幅計測の注入
 
@@ -39,6 +40,16 @@ class Wrap(OverflowStrategy):
 
 
 @dataclass(frozen=True)
+class SplitBlock(Wrap):
+    """`Wrap` と同じように折り返し、1 ページに入らない行だけを、次のページに続ける。引数を取らない。
+
+    `Wrap` では `LayoutError` になる高さの行を書くための戦略。Excel の行の高さの上限を超える行は、
+    シートの複数の行に縦に結合したセルで書く。続きのページでは、同じ行の他の列の値をもう一度書く。
+    表の列だけに指定できる。
+    """
+
+
+@dataclass(frozen=True)
 class Shrink(OverflowStrategy):
     """フォントを縮小して収める。min_pt を下限とする。"""
 
@@ -68,12 +79,15 @@ class FitResult:
     - font_pt:  確定フォントサイズ(Wrap では base のまま、Shrink では縮小後)。
     - warnings: 収めきれなかった等の警告(仕様決定2)。送出はしない。
     - truncated: Truncate で内容を切り詰めたか(lines は切り詰め後の表示文字列)。
+    - spans:    Wrap で折り返した各行の、元の文字列での範囲(始まり, 終わり)。行と行の間には、
+                描かない空白と改行がある。
     """
 
     lines: tuple[str, ...]
     font_pt: float
     warnings: tuple[str, ...] = field(default_factory=tuple)
     truncated: bool = False
+    spans: tuple[tuple[int, int], ...] = ()
 
     @property
     def line_count(self) -> int:
@@ -136,9 +150,12 @@ def _force_break(word: str, width_pt: float, font_pt: float, measure: TextMeasur
     return chunks
 
 
+_NEWLINE = re.compile(r"\r\n|\r|\n")
+
+
 def paragraphs(text: str) -> list[str]:
     """文字列を改行(LF / CRLF / CR)で分ける。空行や末尾の改行も 1 行として残す。"""
-    return re.split(r"\r\n|\r|\n", text)
+    return _NEWLINE.split(text)
 
 
 def _wrap_lines(text: str, width_pt: float, font_pt: float, measure: TextMeasurer) -> list[str]:
@@ -178,16 +195,24 @@ def _wrap_lines(text: str, width_pt: float, font_pt: float, measure: TextMeasure
 
 
 def _fit_wrap(text: str, width_pt: float, base_font_pt: float, measure: TextMeasurer) -> FitResult:
-    lines = [
-        line
-        for paragraph in paragraphs(text)
-        for line in _wrap_lines(paragraph, width_pt, base_font_pt, measure)
-    ]
+    lines: list[str] = []
+    spans: list[tuple[int, int]] = []
+    starts = [0, *(newline.end() for newline in _NEWLINE.finditer(text))]
+    for start, paragraph in zip(starts, paragraphs(text)):
+        end = 0
+        for line in _wrap_lines(paragraph, width_pt, base_font_pt, measure):
+            # 前の行との間には空白しか無いので、最初に見つかる位置が、その行の位置になる。
+            begin = paragraph.index(line, end)
+            end = begin + len(line)
+            lines.append(line)
+            spans.append((start + begin, start + end))
     # 1 文字だけで幅を超える列では、折り返しても収まらない。文字は落とさず警告を残す。
     warnings: tuple[str, ...] = ()
     if any(measure(line, base_font_pt) > width_pt for line in lines):
         warnings = (f"1 文字ずつ折り返しても幅 {width_pt:.1f}pt に収まらない",)
-    return FitResult(lines=tuple(lines), font_pt=base_font_pt, warnings=warnings)
+    return FitResult(
+        lines=tuple(lines), font_pt=base_font_pt, warnings=warnings, spans=tuple(spans)
+    )
 
 
 def _fit_shrink(
@@ -314,7 +339,3 @@ def normalize(strategy: OverflowStrategy | type[OverflowStrategy]) -> OverflowSt
     if isinstance(strategy, type) and issubclass(strategy, OverflowStrategy):
         return strategy()  # 引数なし戦略のみ成功。Shrink は TypeError。
     raise TypeError(f"overflow 戦略ではない: {strategy!r}")
-
-
-# --- 将来構想(Roadmap 参照。未提供)---
-# class SplitBlock(OverflowStrategy): ...    # 2 ブロックへ展開(Block 階層 #16 の後)

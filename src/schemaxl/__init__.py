@@ -19,7 +19,7 @@ from schemaxl.core.model import (
     Report,
     Table,
 )
-from schemaxl.core.overflow import Shrink, TextMeasurer, Truncate, Wrap
+from schemaxl.core.overflow import Shrink, SplitBlock, TextMeasurer, Truncate, Wrap
 from schemaxl.core.page import A3, A4, B5, Letter, Margin, Page
 from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.profile import Profile, ProfileFinding, profile
@@ -48,6 +48,7 @@ __all__ = [
     "Report",
     "Shrink",
     "Spacer",
+    "SplitBlock",
     "Table",
     "Text",
     "TextMeasurer",

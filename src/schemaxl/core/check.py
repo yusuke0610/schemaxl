@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, Any, Literal, NamedTuple, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, get_args, get_origin
 
 from pydantic import TypeAdapter
 
@@ -46,6 +46,9 @@ from schemaxl.core.model import (
     total_value,
 )
 from schemaxl.core.overflow import DEFAULT_FONT_PT, TextMeasurer, Wrap, default_measure, fit
+
+if TYPE_CHECKING:
+    from schemaxl.core.solver import RowSize
 
 # 静的検証が CI を落とすべき問題とみなす種別。
 ERROR_KINDS = frozenset({WARNING_LAYOUT_ERROR, WARNING_OVERFLOW})
@@ -274,8 +277,8 @@ class WorstCase(NamedTuple):
     """`check` の結果と、その元になった最悪ケース。"""
 
     findings: list[LayoutWarning]
-    # 最悪ケースでのヘッダの高さと、いちばん高いデータ行の高さ(pt)。解けなければ None。
-    heights: tuple[float, float] | None
+    # 最悪ケースでのヘッダの高さ(pt)と、いちばん高いデータ行の大きさ。解けなければ None。
+    heights: tuple[float, RowSize] | None
     # すべての列の最悪ケースを作れたか。警告を出さない数値の列も、作れない列に数える。
     complete: bool
 
@@ -289,7 +292,7 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
         narrow_margin_warnings,
         resolve_column_widths,
         resolve_key_value_heights,
-        resolve_row_heights,
+        resolve_row_sizes,
         solve,
         usable_width_pt,
     )
@@ -327,10 +330,11 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
             width_pt = usable_width_pt(widths[column.index])
             candidates[column.field_name] += _wrapped_texts(model, column, width_pt, measure)
         rows = _rows(candidates)
-        row_heights = resolve_row_heights(body.table, rows, widths, measure=measure)
+        sizes = resolve_row_sizes(body.table, rows, widths, measure=measure)
         if body.before:
             # 表の前のブロックと同じページに入るかは、最初のデータ行の高さで決まる。
-            rows.insert(0, rows.pop(max(row_heights, key=row_heights.__getitem__)))
+            minimums = [size.minimum_pt for size in sizes]
+            rows.insert(0, rows.pop(minimums.index(max(minimums))))
 
         records = _rows(item_candidates)
         plans = [solve(report.page, body, rows, info=records[0], measure=measure)]
@@ -378,7 +382,7 @@ def worst_case(report: type[Report[Any]], *, measure: TextMeasurer | None = None
     ]
     return WorstCase(
         findings + _summarize(warnings, header_row),
-        (plans[0].row_heights[header_row], max(row_heights.values())),
+        (plans[0].row_heights[header_row], max(sizes, key=lambda size: size.height_pt)),
         complete,
     )
 

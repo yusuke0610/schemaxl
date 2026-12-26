@@ -12,8 +12,9 @@ PlacementPlan を構築する。**副作用を持たない純粋関数群**と�
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+import math
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from schemaxl.core.block import Block, KeyValue, Spacer, Text
@@ -39,6 +40,7 @@ from schemaxl.core.model import Fill as FillWidth
 from schemaxl.core.overflow import (
     DEFAULT_FONT_PT,
     FitResult,
+    SplitBlock,
     TextMeasurer,
     Truncate,
     Wrap,
@@ -367,6 +369,40 @@ def resolve_column_widths(
     return widths
 
 
+@dataclass(frozen=True)
+class RowSize:
+    """改ページを決めるのに要る、1 行の大きさ。"""
+
+    # 分けずに置くときの高さ。
+    height_pt: float
+    # `SplitBlock` の列がある表のデータ行か。False なら分けられない。
+    splittable: bool = False
+    # 分けられないセルの高さ。続きのページにも同じ値を書くので、分けた後のどの部分もこれより高い。
+    fixed_pt: float = 0.0
+    # 分けられるセルの、最も多い行数と 1 行の高さ。
+    lines: int = 0
+    line_pt: float = 0.0
+
+    @property
+    def minimum_pt(self) -> float:
+        """この行を書き始めるのに要る高さ。1 行だけをページの下端に残さないよう、2 行は要るとする。"""
+        if not self.splittable:
+            return self.height_pt
+        return min(self.height_pt, max(self.fixed_pt, 2 * self.line_pt))
+
+
+@dataclass(frozen=True)
+class RowPart:
+    """1 ページに置く、1 行の全体か一部。"""
+
+    index: int
+    height_pt: float
+    # この部分の直前で改ページするか。
+    new_page: bool
+    # 分けられるセルの、何行目から何行目まで(終わりは含まない)か。None なら行の全体。
+    lines: tuple[int, int] | None = None
+
+
 def _header_height_pt(line_height: float, headers: Sequence[_ResolvedCell] = ()) -> float:
     """ヘッダ行の高さ pt。
 
@@ -389,20 +425,34 @@ def resolve_row_heights(
 ) -> dict[int, float]:
     """overflow 戦略(Wrap / Shrink)を適用して各行の高さを決定する。
 
-    キーはデータ行のインデックス(0 始まり)。行高は行内セルの高さの最大値。
+    キーはデータ行のインデックス(0 始まり)。行高は行内セルの高さの最大値。`SplitBlock` の列が
+    ある行では、分けずに置くときの高さ。
     """
+    sizes = resolve_row_sizes(table, rows, column_widths, measure=measure, header_row=header_row)
+    return {n: size.height_pt for n, size in enumerate(sizes)}
+
+
+def resolve_row_sizes(
+    table: Table,
+    rows: list[Any],
+    column_widths: dict[int, float],
+    *,
+    measure: TextMeasurer = default_measure,
+    header_row: int = 1,
+) -> list[RowSize]:
+    """データ行それぞれの、改ページを決めるのに要る大きさ。"""
     columns = _columns(table)
-    return {
-        row_index: _table_row(
+    return [
+        _table_row(
             table,
             columns,
             [_cell_value(column, row, header_row + 1 + row_index) for column in columns],
             header_row + 1 + row_index,
             column_widths,
             measure,
-        ).height_pt
+        ).size
         for row_index, row in enumerate(rows)
-    }
+    ]
 
 
 def _check_row_height(height_pt: float, name: str, *, row: int | None = None) -> None:
@@ -444,13 +494,41 @@ def resolve_page_breaks(
     `break_inside` は現在 "avoid_row" しか取れない。`Table` は生成時に他の値を拒否するが、
     可変なので生成後に書き換えられうる。黙って avoid_row として扱わないよう、ここでも拒否する。
     """
+    parts = resolve_row_parts(
+        table,
+        {index: RowSize(height) for index, height in row_heights.items()},
+        page,
+        header_height_pt=header_height_pt,
+        before_pt=before_pt,
+        name_of=lambda index, _: names.get(index) if names is not None else None,
+    )
+    return [part.index for part in parts if part.new_page]
+
+
+def resolve_row_parts(
+    table: Table,
+    sizes: Mapping[int, RowSize],
+    page: Page,
+    *,
+    header_height_pt: float | None = None,
+    before_pt: float = 0.0,
+    name_of: Callable[[int, int], str | None] = lambda index, added: None,
+) -> list[RowPart]:
+    """`resolve_page_breaks` の本体。1 ページに入らない行を分けることもできる。
+
+    分けるのは、`splittable` な行が 1 ページに入らないときと、表の前のブロックの下に最初の行が
+    入らないときだけ。それ以外は、分けられない行と同じように、丸ごと次のページへ送る。
+    分けられる行は、Excel の行の高さの上限も超えてよい(シートの複数の行に書く)。
+
+    `name_of` は、データ行でない行の呼び名を返す(データ行なら None)。2 つ目の引数は、それより上の
+    行を書くために増えたシートの行数。
+    """
     if table.break_inside != "avoid_row":
         raise ValueError(f"未対応の break_inside: {table.break_inside!r}(現在は 'avoid_row' のみ)")
     _, printable_height = page.printable_size_pt()
     header_pt = (
         _header_height_pt(table.line_height) if header_height_pt is None else header_height_pt
     )
-    names = names if names is not None else {}
     overage = before_pt + header_pt - printable_height
     if overage > 0:
         name = "表の前のブロックとヘッダ" if before_pt > 0 else "ヘッダ"
@@ -462,43 +540,82 @@ def resolve_page_breaks(
     _check_row_height(header_pt, "ヘッダ")
     available = printable_height - (header_pt if table.repeat_header else 0.0)
 
-    breaks: list[int] = []
+    parts: list[RowPart] = []
+    added = 0
     # ヘッダは常に 1 ページ目にある。繰り返さない場合は 1 ページ目だけ使用済みとして数える。
     used = before_pt + (0.0 if table.repeat_header else header_pt)
-    for row_index in sorted(row_heights):
-        height = row_heights[row_index]
-        name = names.get(row_index, f"行 {row_index}")
-        data_row = None if row_index in names else row_index
-        if height > available:
-            overage = height - available
+    for index in sorted(sizes):
+        size = sizes[index]
+        other_name = name_of(index, added)
+        name = other_name if other_name is not None else f"行 {index}"
+        data_row = index if other_name is None else None
+        height_name = "書き始めるのに要る高さ" if size.splittable else "高さ"
+        overage = size.minimum_pt - available
+        if overage > 0:
             raise LayoutError(
-                f"{name} の高さ {height:.1f}pt がページ印字可能高 "
+                f"{name} の{height_name} {size.minimum_pt:.1f}pt がページ印字可能高 "
                 f"{available:.1f}pt を {overage:.1f}pt 超過",
                 overage_pt=overage,
                 row=data_row,
             )
-        _check_row_height(height, f"{name} ", row=data_row)
-        overage = used + height - available
-        if used > 0.0 and overage > 0.0:
-            if before_pt > 0 and data_row == 0:
-                raise LayoutError(
-                    f"{name} の高さ {height:.1f}pt が、表の前のブロックとヘッダを置いた残り "
-                    f"{available - used:.1f}pt を {overage:.1f}pt 超過"
-                    "(表の前のブロックと最初の行は同じページに置く)",
-                    overage_pt=overage,
-                    row=data_row,
-                )
-            breaks.append(row_index)
+        if not size.splittable:
+            _check_row_height(size.height_pt, f"{name} ", row=data_row)
+
+        # 表の前のブロックの下に置く行は、次のページへ送れない。
+        pinned = before_pt > 0 and data_row == 0
+        whole = size.height_pt <= available and not (
+            pinned and used + size.height_pt - available > 0.0
+        )
+        needed_pt = size.height_pt if whole else size.minimum_pt
+        overage = used + needed_pt - available
+        new_page = used > 0.0 and overage > 0.0
+        if new_page and pinned:
+            raise LayoutError(
+                f"{name} の{height_name} {needed_pt:.1f}pt が、表の前のブロックとヘッダを置いた残り "
+                f"{available - used:.1f}pt を {overage:.1f}pt 超過"
+                "(表の前のブロックと最初の行は同じページに置く)",
+                overage_pt=overage,
+                row=data_row,
+            )
+        if new_page:
             used = 0.0
-        used += height
-    return breaks
+        placed = (
+            [RowPart(index, size.height_pt, new_page)]
+            if whole
+            else _split_row(index, size, new_page, available - used, available)
+        )
+        used = placed[-1].height_pt + (used if len(placed) == 1 else 0.0)
+        added += sum(sheet_row_count(part.height_pt) for part in placed) - 1
+        parts += placed
+    return parts
+
+
+def _split_row(
+    index: int, size: RowSize, new_page: bool, room_pt: float, page_pt: float
+) -> list[RowPart]:
+    """1 行を、最初は高さ `room_pt`、続きのページでは `page_pt` に入るだけの行数ずつに分ける。"""
+    parts: list[RowPart] = []
+    start = 0
+    while start < size.lines:
+        count = max(1, math.floor((room_pt + _TOLERANCE_PT) / size.line_pt))
+        end = min(size.lines, start + count)
+        height_pt = max(size.fixed_pt, (end - start) * size.line_pt)
+        parts.append(RowPart(index, height_pt, new_page, (start, end)))
+        start, new_page, room_pt = end, True, page_pt
+    return parts
+
+
+def sheet_row_count(height_pt: float) -> int:
+    """高さ `height_pt` を書くのに使うシートの行数。Excel の行の高さの上限を超えると増える。"""
+    return max(1, math.ceil((height_pt - _TOLERANCE_PT) / MAX_ROW_HEIGHT_PT))
 
 
 @dataclass(frozen=True)
 class _ResolvedCell:
     """1 セルの確定結果。warnings は座標つきで plan へ積む。
 
-    `text` はセルに書く文字列、`lines` はそれを折り返した後の、描く文字の行。
+    `text` はセルに書く文字列、`lines` はそれを折り返した後の、描く文字の行。`spans` は、途中で
+    分けられるセル(`SplitBlock`)の `lines` それぞれの、`text` での範囲。
     """
 
     text: str
@@ -506,6 +623,7 @@ class _ResolvedCell:
     wrap: bool
     lines: tuple[str, ...]
     warnings: tuple[LayoutWarning, ...] = ()
+    spans: tuple[tuple[int, int], ...] = ()
 
     def height_pt(self, line_height: float) -> float:
         """このセルを収めるのに要る高さ pt。`line_height` は `Table.line_height`。"""
@@ -514,6 +632,18 @@ class _ResolvedCell:
     def placed_lines(self) -> tuple[str, ...] | None:
         """`CellPlacement.lines` に載せる行。`text` をそのまま 1 行で描くなら None。"""
         return None if self.lines == (self.text,) else self.lines
+
+    def part(self, start: int, end: int) -> _ResolvedCell | None:
+        """`lines` の一部だけを書くセル。その範囲に行が無ければ None。切れ目の空白と改行は落とす。"""
+        spans = self.spans[start:end]
+        if not spans:
+            return None
+        return replace(
+            self,
+            text=self.text[spans[0][0] : spans[-1][1]],
+            lines=self.lines[start:end],
+            spans=spans,
+        )
 
 
 def _one_line(text: str) -> str:
@@ -598,6 +728,7 @@ def _resolve_text(
         wrap=isinstance(column.overflow, Wrap),
         lines=(result.lines if isinstance(column.overflow, Wrap) else (_one_line(shown),)),
         warnings=warnings,
+        spans=result.spans if isinstance(column.overflow, SplitBlock) else (),
     )
 
 
@@ -652,6 +783,41 @@ class _SheetRow:
     height_pt: float
     cells: tuple[CellPlacement, ...] = ()
     warnings: tuple[LayoutWarning, ...] = ()
+    # 改ページを決めるのに要る大きさ。
+    size: RowSize = RowSize(0.0)
+    # 途中で分けられるセル。キーはシートの列。
+    split: Mapping[int, _ResolvedCell] = field(default_factory=dict)
+
+    def part(self, part: RowPart, first_row: int) -> _SheetRow:
+        """`part` のぶんを、シートの `first_row` 行目から書く配置。
+
+        高さが Excel の上限を超えるなら、複数の行に縦に結合したセルにする。
+        """
+        span = sheet_row_count(part.height_pt)
+        if part.lines is None and span == 1 and all(c.row == first_row for c in self.cells):
+            return self
+        cells = [replace(cell, row=first_row, row_span=span) for cell in self.cells]
+        empty = set()
+        if part.lines is not None:
+            for n, cell in enumerate(cells):
+                if cell.col not in self.split:
+                    continue
+                resolved = self.split[cell.col].part(*part.lines)
+                if resolved is None:
+                    empty.add(cell.col)
+                    cells[n] = replace(cell, value=None, lines=None)
+                elif resolved != self.split[cell.col]:
+                    cells[n] = replace(cell, value=resolved.text, lines=resolved.placed_lines())
+        return replace(
+            self,
+            height_pt=part.height_pt,
+            cells=tuple(cells),
+            warnings=tuple(
+                replace(warning, row=first_row)
+                for warning in self.warnings
+                if warning.col not in empty
+            ),
+        )
 
 
 def _value_cell(
@@ -705,11 +871,19 @@ def _table_row(
         )
         for column, value in zip(columns, values)
     ]
+    one_line_pt = DEFAULT_FONT_PT * table.line_height
+    height_pt = max((cell.height_pt(table.line_height) for cell in resolved), default=one_line_pt)
+    fixed = [cell.height_pt(table.line_height) for cell in resolved if not cell.spans]
     return _SheetRow(
-        height_pt=max(
-            (cell.height_pt(table.line_height) for cell in resolved),
-            default=DEFAULT_FONT_PT * table.line_height,
+        height_pt=height_pt,
+        size=RowSize(
+            height_pt,
+            splittable=any(isinstance(column.overflow, SplitBlock) for column in columns),
+            fixed_pt=max(fixed, default=0.0),
+            lines=max((len(cell.spans) for cell in resolved), default=0),
+            line_pt=one_line_pt,
         ),
+        split={column.index + 1: cell for column, cell in zip(columns, resolved) if cell.spans},
         cells=tuple(
             _value_cell(column, value, cell, sheet_row, font=table.font, border=table.border)
             for column, value, cell in zip(columns, values, resolved)
@@ -935,6 +1109,23 @@ def solve(
     幅も高さも pt で載せる(Excel の単位への変換は backend が行う)。`info` は `KeyValue` に書く値。
     `sheet_name` はそのまま plan に載せる(backend が自分で決めないように)。
     """
+    return solve_rows(page, body, rows, info=info, measure=measure, sheet_name=sheet_name)[0]
+
+
+def solve_rows(
+    page: Page,
+    body: Body | Table | Sequence[Block],
+    rows: list[Any],
+    *,
+    info: Any = None,
+    measure: TextMeasurer = default_measure,
+    sheet_name: str | None = None,
+) -> tuple[PlacementPlan, dict[int, int]]:
+    """`solve` の本体。シートの行 → データ行のインデックス(0 始まり)の対応も返す。
+
+    `SplitBlock` の行はシートの複数の行に書くので、シートの行からデータの行を計算では求められない。
+    縦に結合したセルは、先頭の行だけを載せる。
+    """
     body = body if isinstance(body, Body) else parse_body(body)
     table = body.table
     # Table は生成後に書き換えられるので、宣言時の検査をここでも通す。
@@ -982,13 +1173,20 @@ def solve(
         body.after, first_data_row + len(below), block_widths, table, len(rows), info, measure
     )
 
-    breaks = resolve_page_breaks(
+    def name_of(index: int, added: int) -> str | None:
+        return None if index < len(rows) else f"シートの {first_data_row + index + added} 行目"
+
+    # データ行だけが分けられる。合計行は、分けると二重に数えて見える。
+    parts = resolve_row_parts(
         table,
-        {n: placed.height_pt for n, placed in enumerate(below)},
+        {
+            n: placed.size if n < len(rows) else RowSize(placed.height_pt)
+            for n, placed in enumerate(below)
+        },
         page,
         header_height_pt=header_height_pt,
         before_pt=sum(placed.height_pt for placed in before),
-        names={n: f"シートの {first_data_row + n} 行目" for n in range(len(rows), len(below))},
+        name_of=name_of,
     )
 
     # ヘッダ行。位置の指定が無ければ、その列のデータに揃える。
@@ -1019,17 +1217,28 @@ def solve(
         header_rows=1 if table.repeat_header else 0,
         header_first_row=header_row,
         line_height=table.line_height,
-        page=_page_setup(page, len(breaks) + 1, measure),
+        page=_page_setup(page, sum(part.new_page for part in parts) + 1, measure),
         sheet_name=sheet_name,
-        page_breaks=[PageBreak(before_row=first_data_row + n) for n in breaks],
         column_widths={column.index + 1: width for column, width in zip(columns, widths)},
         warnings=narrow_margin_warnings(page),
     )
-    sheet = [*before, header, *below]
-    for sheet_row, placed in enumerate(sheet, start=1):
+    for sheet_row, placed in enumerate([*before, header], start=1):
         plan.cells.extend(placed.cells)
         plan.warnings.extend(placed.warnings)
         plan.row_heights[sheet_row] = placed.height_pt
+    data_rows: dict[int, int] = {}
+    for part in parts:
+        sheet_row = len(plan.row_heights) + 1
+        if part.new_page:
+            plan.page_breaks.append(PageBreak(before_row=sheet_row))
+        if part.index < len(rows):
+            data_rows[sheet_row] = part.index
+        placed = below[part.index].part(part, sheet_row)
+        plan.cells.extend(placed.cells)
+        plan.warnings.extend(placed.warnings)
+        span = sheet_row_count(part.height_pt)
+        for n in range(span):
+            plan.row_heights[sheet_row + n] = part.height_pt / span
 
     last_col = max((cell.col + cell.col_span - 1 for cell in plan.cells), default=0)
     if last_col > len(columns):
@@ -1037,7 +1246,7 @@ def solve(
     # 印刷範囲はすべての行 × 使っている列。列が無ければ指定しない。
     if columns:
         plan.print_area = CellRange(
-            first_row=1, first_col=1, last_row=len(sheet), last_col=last_col
+            first_row=1, first_col=1, last_row=len(plan.row_heights), last_col=last_col
         )
 
-    return plan
+    return plan, data_rows

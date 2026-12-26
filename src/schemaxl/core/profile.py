@@ -42,7 +42,7 @@ from schemaxl.core.model import (
     cell_value,
     columns_of,
 )
-from schemaxl.core.overflow import TextMeasurer, Wrap, default_measure, fit
+from schemaxl.core.overflow import SplitBlock, TextMeasurer, Wrap, default_measure, fit
 from schemaxl.core.page import Page
 from schemaxl.core.plan import PlacementPlan
 from schemaxl.core.values import CellValueError
@@ -298,14 +298,16 @@ def _check_layout(
 ) -> list[ProfileFinding]:
     """レイアウトを解き、解けない原因の行と、見切れる行を集める。"""
     # solver は model に依存するので、循環 import 回避で遅延 import する。
-    from schemaxl.core.solver import solve
+    from schemaxl.core.solver import solve_rows
 
     field_names = [column.field_name for column in columns]
     findings: list[ProfileFinding] = []
     while True:
         indexes = list(rows)
         try:
-            plan = solve(page, body, list(rows.values()), info=info, measure=measure)
+            plan, data_rows = solve_rows(
+                page, body, list(rows.values()), info=info, measure=measure
+            )
         except CellValueError as error:
             # データのセルは調べてあるので、合計が計算できない場合。どの行のせいとも言えない。
             field_name, _, message = str(error).partition(": ")
@@ -323,26 +325,27 @@ def _check_layout(
                 message = "表の前のブロックとヘッダの下に、1 行も置けない"
             finding = ProfileFinding(message, WARNING_LAYOUT_ERROR, overage_pt=error.overage_pt)
             return [*findings, finding]
-        return findings + _summarize(plan, indexes, field_names)
+        sources = {sheet_row: indexes[n] for sheet_row, n in data_rows.items()}
+        return findings + _summarize(plan, sources, field_names)
 
 
 def _summarize(
-    plan: PlacementPlan, indexes: list[int], field_names: list[str]
+    plan: PlacementPlan, sources: Mapping[int, int], field_names: list[str]
 ) -> list[ProfileFinding]:
-    """plan の警告を、列と種別ごとにまとめる。"""
-    first_data_row = plan.header_first_row + 1
+    """plan の警告を、列と種別ごとにまとめる。`sources` は、シートの行 → 元のデータの行番号。"""
     groups = _Groups()
     for warning in plan.warnings:
         if warning.kind == WARNING_NARROW_MARGIN:  # データによらない。`check` が知らせる
             continue
-        n = warning.row - first_data_row if warning.row is not None else -1
-        if 0 <= n < len(indexes):
-            row, message = indexes[n], warning.message
-        elif n < 0:
-            row, message = None, f"ヘッダまたは表の前のブロックで: {warning.message}"
+        above = warning.row is None or warning.row <= plan.header_first_row
+        row = sources.get(warning.row) if warning.row is not None else None
+        if row is not None:
+            message = warning.message
+        elif above:
+            message = f"ヘッダまたは表の前のブロックで: {warning.message}"
         else:
-            row, message = None, f"合計行または表の後のブロックで: {warning.message}"
-        problem = None if row is not None else n < 0
+            message = f"合計行または表の後のブロックで: {warning.message}"
+        problem = None if row is not None else above
         groups.add(warning.kind, warning.field_name, problem, message, row, warning.overage_pt)
     return groups.findings(field_names)
 
@@ -360,12 +363,13 @@ def _misfits(
     幅で解けない行があれば、高さは調べない(除いた後の列幅で、呼び出し側がもう一度調べる)。
     """
     from schemaxl.core.solver import (
+        RowSize,
         key_value_labels,
         resolve_auto_width,
         resolve_column_widths,
         resolve_header_height,
-        resolve_page_breaks,
-        resolve_row_heights,
+        resolve_row_parts,
+        resolve_row_sizes,
         usable_width_pt,
     )
 
@@ -406,14 +410,16 @@ def _misfits(
                 )
         return groups.findings(field_names)
 
-    def heights_of(some: list[Any]) -> list[float]:
-        return list(resolve_row_heights(table, some, widths, measure=measure).values())
+    def sizes_of(some: list[Any]) -> list[RowSize]:
+        return resolve_row_sizes(table, some, widths, measure=measure)
 
     def tallest(row: Any) -> str:
-        """いちばん高いセルの列。"""
+        """いちばん高いセルの列。`SplitBlock` の列は分けられるので、原因にならない。"""
 
         def line_count(column: Column) -> int:
             cell = cell_value(column, row)
+            if isinstance(column.overflow, SplitBlock):
+                return 0
             if not isinstance(column.overflow, Wrap) or not cell.wrappable:
                 return 1
             width_pt = usable_width_pt(widths[column.index])
@@ -422,10 +428,10 @@ def _misfits(
         return max(columns, key=line_count).field_name
 
     header_pt = resolve_header_height(table, widths, measure=measure)
-    heights = heights_of(list(rows.values()))
-    for (n, row), height in zip(rows.items(), heights):
+    sizes = sizes_of(list(rows.values()))
+    for (n, row), size in zip(rows.items(), sizes):
         try:
-            resolve_page_breaks(table, {0: height}, page, header_height_pt=header_pt)
+            resolve_row_parts(table, {0: size}, page, header_height_pt=header_pt)
         except LayoutError as error:
             if error.row is None:  # ヘッダだけで収まらない。行のせいではない
                 break
@@ -443,11 +449,11 @@ def _misfits(
 
     # どの行も 1 ページには入るので、最初の行が、表の前のブロックの下の残りに入らない場合。
     # その行を除くと次の行が最初になるので、入る行が出てくるまでをまとめて原因とする。
-    room_pt = heights[cause.row] - cause.overage_pt
-    if min(heights_of([{}])) > room_pt:  # 空の行も入らない。行のせいではない
+    room_pt = sizes[cause.row].minimum_pt - cause.overage_pt
+    if sizes_of([{}])[0].minimum_pt > room_pt:  # 空の行も入らない。行のせいではない
         return []
-    for (n, row), height in zip(rows.items(), heights):
-        if height <= room_pt:
+    for (n, row), size in zip(rows.items(), sizes):
+        if size.minimum_pt <= room_pt:
             break
         groups.add(
             WARNING_LAYOUT_ERROR,
@@ -455,6 +461,6 @@ def _misfits(
             "first",
             "最初の行として、表の前のブロックとヘッダの下に収まらない",
             n,
-            height - room_pt,
+            size.minimum_pt - room_pt,
         )
     return groups.findings(field_names)
