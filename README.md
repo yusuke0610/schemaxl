@@ -4,7 +4,7 @@
 
 **Pydantic モデルを単一の真実(Single Source of Truth)として、Excel 帳票を宣言的に生成する Python ライブラリ。**
 
-> **ステータス: MVP (v0.1) 実装済み・pre-alpha.** 表と、その前後の表題・項目・注記を、列幅・行高・改ページを解決したうえで xlsx へ書き出せます(スコープは [Roadmap](#roadmap) を参照)。API は今後変わる可能性があります。
+> **ステータス: v0.1(alpha)。** 表と、その前後の表題・項目・注記を、列幅・行高・改ページを解決したうえで xlsx へ書き出せます(スコープは [Roadmap](#roadmap) を参照)。API は今後変わる可能性があります。
 
 ---
 
@@ -328,7 +328,7 @@ markdown = docs(AllergyReport)
 
 ## API スケッチ
 
-> 以下は [`examples/allergy_report.py`](examples/allergy_report.py) としてそのまま動作します(`python examples/allergy_report.py` で `report.xlsx` を書き出す)。
+> 以下は [`examples/allergy_report.py`](https://github.com/yusuke0610/schemaxl/blob/main/examples/allergy_report.py) としてそのまま動作します(`python examples/allergy_report.py` で `report.xlsx` を書き出す)。
 
 ```python
 from typing import Annotated
@@ -585,7 +585,7 @@ schemaxl/
     └── allergy_report.py           # README の API スケッチをそのまま動かす example
 ```
 
-## インストール(将来)
+## インストール
 
 ```bash
 pip install schemaxl
