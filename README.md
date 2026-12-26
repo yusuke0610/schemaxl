@@ -216,6 +216,40 @@ print(result)
 - 表示に**セルの値は載せない**。値が文面に混ざりうる検証エラーは、種類の名前だけを載せる。
 - `info` は 1 件だけなので集計せず、誤りがあれば `render` と同じ例外になる。
 
+### DB の列の長さとの突き合わせ(`schemaxl.check_db`)
+
+`max_length` が DB の `varchar(n)` より短いと、DB に入っている正しい値で `render` が失敗する。`check_db` は、
+この食い違いをデータを見ずに見つける。DB には接続しないので、列名と長さの検索結果を渡す。
+
+```python
+from schemaxl import check_db
+
+lengths = connection.execute(
+    "SELECT column_name, character_maximum_length FROM information_schema.columns"
+    " WHERE table_schema = 'public' AND table_name = 'children'"
+).fetchall()                                    # [("child_name", 50), ...]。dict でもよい
+
+for finding in check_db(AllergyRow, lengths):   # Report ではなく行モデルを渡す
+    print(finding.kind, finding.describe())
+```
+
+```text
+db_longer (child_name): DB の列 child_name は 50 文字まで入るが、max_length=30。これを超える値があると render が失敗する
+```
+
+| kind | 内容 |
+| --- | --- |
+| `db_longer` | DB の列に、`max_length` より長い値が入りうる(`text` 型など、上限の無い列も含む) |
+| `db_undeclared` | DB の列には上限があるのに、`max_length` を宣言していない |
+| `db_not_found` | 同じ名前の DB の列が無く、突き合わせていない |
+
+- 列はフィールド名か別名(alias)で探す。名前が違う列は `columns={"child_name": "name"}` で指定する。SQL で組み立てた値など、
+  DB の列に対応しないフィールドは `columns={"label": None}` で外す。
+- 対象は `str` のフィールドだけ。`list` や `Enum` などは突き合わせない。
+- `KeyValue` のモデルも、同じように渡せる。
+- 複数の表をまとめて検索すると、同じ名前の列を区別できない。長さが違えば `ValueError` にするので、表ごとに分ける。
+- DuckDB は `varchar(50)` と宣言しても長さを保存せず、制限もしない。常に「上限なし」として扱われる。
+
 ### 帳票のテスト(`schemaxl.testing`)
 
 利用する側の帳票のテストに使う部品。pytest は `schemaxl` に付いてこないので、別に入れておく。
@@ -575,7 +609,7 @@ pip install -e ".[dev]"
 - [x] overflow 戦略の追加: `Truncate`(省略記号で切り詰め)(#15)
 - [ ] overflow 戦略の追加: `SplitBlock`(2 ブロック展開。Block 階層の後)(#15)
 - [x] データプロファイリング: `schemaxl.profile`(実データの制約違反と見切れを、書き出す前にまとめて検出)(#18)
-- [ ] DB の `varchar(n)` と `max_length` の突き合わせ(#18)
+- [x] DB の `varchar(n)` と `max_length` の突き合わせ: `schemaxl.check_db`(#18)
 - [x] 極端ケースデータの自動生成(`max_length` ぴったり等)+ スナップショットテスト支援: `schemaxl.testing`(#18)
 - [x] 帳票仕様書(Markdown)の自動生成: `schemaxl docs`(#19)
 - [x] PDF バックエンド: `PdfBackend`(#17)

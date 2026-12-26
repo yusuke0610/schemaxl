@@ -79,6 +79,7 @@ Pydantic モデル(単一の真実)
 | solver | `core/solver.py` | `resolve_column_widths` / `resolve_row_heights` / `resolve_page_breaks` / `solve` |
 | 静的検証 | `core/check.py` / `cli.py` | 最悪ケースの行を合成して `solve` に通す `check`。CLI は表示と終了コードのみ |
 | 事前検査 | `core/profile.py` | 実データを `render` と同じ検証・`solve` に通し、問題を行番号つきで集める `profile`。判定の基準を独自に書かない |
+| DB との突き合わせ | `core/database.py` | DB の列の長さの検索結果と `max_length` を比べる `check_db`。DB には接続しない |
 | 仕様書 | `core/docs.py` | 宣言 → Markdown。`Layout` に項目を足したら `_ITEMS` にも足す |
 | 書式 | `core/style.py` | `HeaderStyle` と、配置・罫線・背景色の指定の検査(出力ライブラリ非依存) |
 | セル値 | `core/values.py` | 値 → `CellValue`(plan に載せる JSON 安全な値・種別・`number_format`・幅計測用の表示文字列) |

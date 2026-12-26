@@ -18,7 +18,7 @@ I/O を持たない純粋関数。CLI(`schemaxl.cli`)はこれを呼んで表示
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -36,7 +36,7 @@ from schemaxl.core.errors import (
     LayoutError,
     LayoutWarning,
 )
-from schemaxl.core.fields import field_annotation, field_info
+from schemaxl.core.fields import field_annotation, field_info, max_length
 from schemaxl.core.model import (
     Column,
     Report,
@@ -62,24 +62,6 @@ _CHAR_CANDIDATES = (
 def is_error(finding: LayoutWarning) -> bool:
     """CI を落とすべき問題か(レイアウトが解けない・意図せず見切れる)。"""
     return finding.kind in ERROR_KINDS
-
-
-def _max_length(metadata: Iterable[Any]) -> int | None:
-    """メタデータ中の有効な `max_length`。無ければ None。
-
-    重複して宣言された場合、Pydantic は最も厳しいものではなく **最後のもの** を使う
-    (`Field(max_length=5), Field(max_length=30)` は 30 文字まで受け付ける)。
-    """
-    effective: int | None = None
-    for constraint in metadata:
-        # Annotated の内側では FieldInfo のまま残り、制約はその metadata に入っている。
-        nested = _max_length(getattr(constraint, "metadata", ()))
-        bound = getattr(constraint, "max_length", None)
-        if nested is not None:
-            effective = nested
-        elif isinstance(bound, int):
-            effective = bound
-    return effective
 
 
 @dataclass(frozen=True)
@@ -117,7 +99,7 @@ def _acceptor(model: type[Any], name: str) -> Callable[[str], Any]:
 def _free_text(model: type[Any], column: Column, measure: TextMeasurer) -> _FreeText | None:
     """str 列の最悪ケース。上限が無い、または制約を満たす文字列を作れなければ None。"""
     annotation, metadata = field_annotation(model, column)
-    bound = _max_length(metadata) if annotation is str else None
+    bound = max_length(metadata) if annotation is str else None
     if bound is None:
         return None
     accept = _acceptor(model, column.field_name)
@@ -203,7 +185,7 @@ def _unbounded_reason(annotation: Any, metadata: list[Any]) -> str | None:
     """最悪ケースを作れない理由。数値は対象外と明記しているので警告しない(None)。"""
     if annotation is None:
         return "Pydantic のモデルではない行モデルの列は、収まるかを静的に検証できない"
-    if annotation is str and _max_length(metadata) is not None:
+    if annotation is str and max_length(metadata) is not None:
         return "pattern 等の制約を満たす最長の文字列を作れず、収まるかを静的に検証できない"
     if annotation is str:
         return (
