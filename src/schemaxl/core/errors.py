@@ -36,6 +36,13 @@ WARNING_NO_LAYOUT = "no_layout"
 # - unwritable: 検証は通るが、セルに書けない値(NaN・制御文字等)。
 WARNING_INVALID = "invalid"
 WARNING_UNWRITABLE = "unwritable"
+# 以下は DB の列の長さとの突き合わせ(`schemaxl.check_db`)だけが出す種別。
+# - db_longer:     DB の列に、max_length より長い値が入りうる。
+# - db_undeclared: DB の列には上限があるのに、max_length が宣言されていない。
+# - db_not_found:  対応する DB の列が見つからず、突き合わせていない。
+WARNING_DB_LONGER = "db_longer"
+WARNING_DB_UNDECLARED = "db_undeclared"
+WARNING_DB_NOT_FOUND = "db_not_found"
 
 # strict でも LayoutError へ昇格させない種別。利用者が明示的に選んだ結果か、
 # 問題になるかが印刷する環境しだいで、solver には判断できないものだけを入れる。

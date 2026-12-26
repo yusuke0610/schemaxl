@@ -10,6 +10,8 @@
 
 ### Added
 
+- `schemaxl.check_db`: DB の列の長さ(`information_schema.columns` の検索結果)と、行モデルの `max_length` を突き合わせ、
+  DB にある値で `render` が失敗しうる列を見つける。DB には接続しない(#18)
 - `schemaxl.testing`: 利用する側の帳票のテスト用の部品。`extreme_rows(行モデル)` が宣言から境界の値の行を作り、
   pytest の fixture `plan_snapshot` が配置計画を保存済みのものと突き合わせる。fixture は `conftest.py` で
   `schemaxl.testing.pytest_plugin` を指定したときだけ有効になる(#18)

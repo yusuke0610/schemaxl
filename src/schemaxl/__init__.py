@@ -10,6 +10,7 @@ from schemaxl.backends.base import Backend
 from schemaxl.backends.pdf_backend import PdfBackend
 from schemaxl.core.block import KeyValue, Spacer, Text
 from schemaxl.core.check import check
+from schemaxl.core.database import check_db
 from schemaxl.core.docs import docs
 from schemaxl.core.model import (
     Auto,
@@ -53,6 +54,7 @@ __all__ = [
     "Truncate",
     "Wrap",
     "check",
+    "check_db",
     "docs",
     "mm",
     "profile",
