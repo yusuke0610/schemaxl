@@ -52,10 +52,15 @@ class _Lengths:
 
 
 def _names(model: type[BaseModel], field: str) -> list[str]:
-    """DB の列名の候補。フィールド名のほか、`render` に渡す dict のキーになる別名も探す。"""
+    """DB の列名の候補。`render` に渡す dict のキーになる別名を、フィールド名より先に探す。
+
+    両方の名前の列があるときに、Pydantic が値を読むほう(別名)の長さと比べるため。
+    """
     alias = model.model_fields[field].validation_alias
+    if model.model_config.get("validate_by_alias") is False:
+        alias = None
     choices = alias.choices if isinstance(alias, AliasChoices) else [alias]
-    return [field, *(choice for choice in choices if isinstance(choice, str))]
+    return [*(choice for choice in choices if isinstance(choice, str)), field]
 
 
 def check_db(

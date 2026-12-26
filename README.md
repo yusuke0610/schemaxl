@@ -243,7 +243,7 @@ db_longer (child_name): DB の列 child_name は 50 文字まで入るが、max_
 | `db_undeclared` | DB の列には上限があるのに、`max_length` を宣言していない |
 | `db_not_found` | 同じ名前の DB の列が無く、突き合わせていない |
 
-- 列はフィールド名か別名(alias)で探す。名前が違う列は `columns={"child_name": "name"}` で指定する。SQL で組み立てた値など、
+- 列は別名(alias)、フィールド名の順に探す。名前が違う列は `columns={"child_name": "name"}` で指定する。SQL で組み立てた値など、
   DB の列に対応しないフィールドは `columns={"label": None}` で外す。
 - 対象は `str` のフィールドだけ。`list` や `Enum` などは突き合わせない。
 - `KeyValue` のモデルも、同じように渡せる。

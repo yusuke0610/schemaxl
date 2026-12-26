@@ -119,6 +119,35 @@ def test_a_column_is_looked_up_by_name_alias_and_mapping() -> None:
     ]
 
 
+@pytest.mark.parametrize("by_name", [False, True])
+def test_the_column_that_supplies_the_value_is_compared(by_name: bool) -> None:
+    class Named(BaseModel):
+        model_config = ConfigDict(populate_by_name=by_name)
+        name: Annotated[str, Field(max_length=5, validation_alias=AliasChoices("first", "second"))]
+
+    # 候補の列がすべてあるとき、Pydantic が読む列だけを見る。
+    lengths = {"name": 5, "second": 5, "first": 5}
+    for column in lengths:
+        stored = {**lengths, column: 9}
+        row = {key: "a" * length for key, length in stored.items()}
+        if column == "first":
+            assert kinds(Named, stored) == [("db_longer", "name")]
+            with pytest.raises(ValidationError):
+                Named(**row)
+        else:
+            assert kinds(Named, stored) == []
+            Named(**row)
+    assert kinds(Named, {**lengths, "name": 9}, columns={"name": "name"}) == [("db_longer", "name")]
+
+
+def test_a_disabled_alias_is_not_looked_up() -> None:
+    class Named(BaseModel):
+        model_config = ConfigDict(validate_by_alias=False, validate_by_name=True)
+        name: Annotated[str, Field(max_length=5, alias="child_name")]
+
+    assert kinds(Named, {"name": 5, "child_name": 9}) == []
+
+
 def test_a_field_without_a_db_column_is_reported_unless_excluded() -> None:
     assert kinds(Row, {"nmae": 30}) == [("db_not_found", "name")]
     assert kinds(Row, {}, columns={"name": None}) == []
