@@ -570,6 +570,8 @@ schemaxl/
 │       │   ├── openpyxl_backend.py # PlacementPlan → xlsx 書き出し
 │       │   └── pdf_backend.py      # PlacementPlan → PDF 書き出し(optional extra)
 │       └── testing/                # 帳票のテスト用の部品(極端な値の行・配置計画のスナップショット)
+├── docs/
+│   └── playbook.md                 # 開発の手順
 ├── tests/
 │   ├── __init__.py
 │   ├── test_units.py               # 単位変換
@@ -598,6 +600,9 @@ pip install "schemaxl[pdf]"     # PDF を書き出す場合
 ```bash
 pip install -e ".[dev]"
 ```
+
+開発の手順(機能の追加・不具合の調査・依存の更新・リリース)は
+[開発プレイブック](https://github.com/yusuke0610/schemaxl/blob/main/docs/playbook.md) にまとめている。
 
 ## Roadmap
 

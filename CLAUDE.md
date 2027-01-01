@@ -9,6 +9,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ここからの作業は MVP スコープ外の機能追加(README の「将来構想」)や品質改善が中心。
 新しい API を足す前に、README.md の「API スケッチ」節が設計の意図の一次情報である点に注意。
 
+作業の種類ごとの手順(機能の追加で直す場所の一覧、レイアウトの不具合の切り分け、依存の更新、リリース、
+CI が落ちたときの対処)は [`docs/playbook.md`](docs/playbook.md) にある。**着手する前に、該当する節を読む。**
+直す場所の一覧には、忘れても CI では見つからないものが多い。手順や直す場所が変わる変更では、この文書も直す。
+
 ## 開発コマンド
 
 Nix + direnv 前提の環境。`.envrc` で `use flake` しているため、`direnv allow` 済みなら
