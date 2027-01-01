@@ -24,6 +24,7 @@ devShell の Python(pydantic / openpyxl / fonttools / reportlab / pypdf / pytest
 direnv を使わない場合は `nix develop` に入るか、`pip install -e ".[dev]"` する。
 
 ```bash
+scripts/check.sh             # PR を出す前の検査をすべて流す(CI の test ジョブと同じ)
 pytest                       # テスト実行
 pytest tests/test_solver.py  # 単一ファイル
 pytest tests/test_solver.py::test_resolve_page_breaks_avoid_row  # 単一テスト

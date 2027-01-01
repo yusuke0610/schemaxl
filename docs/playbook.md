@@ -55,19 +55,15 @@ devShell には `schemaxl` コマンドが入らない。代わりに `python -m
 
 ### PR を出す前の検査
 
-CI(`.github/workflows/ci.yml`)の `test` ジョブと同じ内容。1 分ほどで終わる。
-
 ```bash
-ruff check . && ruff format --check . \
-  && mypy && mypy --python-version 3.10 \
-  && pytest --cov \
-  && coverage report --include='*/schemaxl/core/*' --fail-under=95 \
-  && coverage report --include='*/schemaxl/backends/*' --fail-under=85 \
-  && schemaxl check examples.allergy_report:AllergyReport
+scripts/check.sh
 ```
 
-`mypy --python-version 3.10` は CI の Python 3.10 のジョブの代わり。新しい Python では通り、3.10 だけで落ちる
-ことがある(#33)。最後の `schemaxl check` は `unbounded` の warning を 1 件出すが、error が 0 件なら成功。
+CI(`.github/workflows/ci.yml`)の `test` ジョブと同じ内容を順に流し、1 つでも落ちれば止まる。1 分ほどで終わる。
+最後に「すべて通った」とコミットの番号が出たら成功。途中の `schemaxl check` は `unbounded` の warning を 1 件出すが、
+error が 0 件なら問題ない。
+
+`mypy --python-version 3.10` も流すのは、新しい Python では通り、3.10 だけで落ちることがあるため(#33)。
 
 `pyproject.toml` の依存を変えたときや、依存ライブラリの新しい機能を使ったときは、下限の版でも流す。
 
