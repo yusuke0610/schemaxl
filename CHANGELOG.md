@@ -10,7 +10,7 @@
 
 ### Added
 
-- 開発の手順をまとめた `docs/playbook.md`(機能の追加で直す場所の一覧、不具合の調査、依存の更新、リリース)
+- 開発の手順をまとめた `docs/playbook.md`(機能の追加で直す場所の一覧、不具合の調査、印刷の確認、リリース)
 - Claude Code 用の `develop` スキルと `change-reviewer` エージェント。変更の依頼を、仕様整理・計画・実装・レビュー・PR の順に
   進める
 - PR を出す前の検査をまとめた `scripts/check.sh`

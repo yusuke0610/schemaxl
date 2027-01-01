@@ -1,86 +1,12 @@
 # 開発プレイブック
 
-schemaxl を変更するときの手順を、作業の種類ごとにまとめる。設計の規則と各モジュールの役割は
-[CLAUDE.md](../CLAUDE.md)、API の意図は [README](../README.md) の「API スケッチ」節にあり、ここでは繰り返さない。
+コードや CI を見ただけでは分からない手順をまとめる。開発コマンドと設計の規則は [CLAUDE.md](../CLAUDE.md)、API の意図は
+[README](../README.md) の「API スケッチ」節にある。
 
-| やりたいこと | 読む節 |
-| --- | --- |
-| Claude Code に任せる | [AI に任せる](#ai-に任せる) |
-| 環境を作る・PR を出す | [1. 共通の流れ](#1-共通の流れ) |
-| `Layout` の項目、overflow 戦略、ブロック、backend、警告を足す | [2. 機能を足す](#2-機能を足す) |
-| 見切れ・改ページのずれなどを直す | [3. レイアウトの不具合を直す](#3-レイアウトの不具合を直す) |
-| スナップショットのテストが落ちた | [4. 配置計画が変わったとき](#4-配置計画が変わったとき) |
-| 印刷結果を確かめる | [5. 紙での見え方を確かめる](#5-紙での見え方を確かめる) |
-| Dependabot の PR や `flake.lock` を扱う | [6. 依存を更新する](#6-依存を更新する) |
-| PyPI に公開する | [7. リリースする](#7-リリースする) |
-| CI が落ちた | [8. CI が落ちたとき](#8-ci-が落ちたとき) |
+Claude Code に変更を頼むと(`/develop <やりたいこと、または Issue の番号>` でもよい)、この文書を使って PR まで進む。
+マージとリリースは人が行う。
 
-## AI に任せる
-
-Claude Code にふつうに変更を頼むか、`/develop <やりたいこと、または Issue の番号>` と入力すると、次の順に PR まで進む。
-手順は [`.claude/skills/develop/SKILL.md`](../.claude/skills/develop/SKILL.md) にある。
-
-| 段階 | すること | 残るもの |
-| --- | --- | --- |
-| 仕様整理 | 書き方・境界の動き・やらないこと・完了条件を決める | 作業メモ(`.claude/work/`。git の対象外) |
-| 計画 | この文書の表を行ごとに「直す / 直さない」に分け、完了条件にテストを対応させる | 作業メモ |
-| 実装 | テストを先に書き、PR 前の検査を通す | コミット |
-| レビュー | 実装とは別のエージェント(`change-reviewer`)が、動かして不具合を探す。見つかれば直して繰り返す | 作業メモ |
-| PR | 仕様・決めたこと・確かめていないことを書く | PR |
-
-途中で聞かれるのは、公開 API の形や既存の出力が変わる判断だけ。マージとリリースは人が行う。途中で止めたいときは
-「計画だけ」のように範囲を書く。
-
-## 1. 共通の流れ
-
-### 環境
-
-普段の編集とテストは Nix の devShell(`direnv allow` か `nix develop`)でよい。ただし ruff と mypy の版は
-nixpkgs で決まり、`pyproject.toml` の固定(CI が使う版)より古いことがある。そのときは、CI で通るコードでも
-devShell の mypy だけが落ちる。**PR 前の検査は、CI と同じ入れ方をした venv で行う。**
-
-```bash
-python -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev]"
-```
-
-devShell には `schemaxl` コマンドが入らない。代わりに `python -m schemaxl` を使う。
-
-### 着手する前に
-
-- README の「将来構想」と Issues に、同じ話が無いかを見る。
-- 変更がどの層のものかを決める。紙にどう置くかを決めるのは solver、決まったものを写すのが backend。
-  backend で位置や大きさを決めたくなったら、その判断を solver に移して `PlacementPlan` に載せる。
-- 既存の帳票の出力が変わるかを考える。変わるなら、PR の「後方互換」と CHANGELOG の Changed に書く。
-
-### PR を出す前の検査
-
-```bash
-scripts/check.sh
-```
-
-CI(`.github/workflows/ci.yml`)の `test` ジョブと同じ内容を順に流し、1 つでも落ちれば止まる。1 分ほどで終わる。
-最後に「すべて通った」とコミットの番号が出たら成功。途中の `schemaxl check` は `unbounded` の warning を 1 件出すが、
-error が 0 件なら問題ない。
-
-`mypy --python-version 3.10` も流すのは、新しい Python では通り、3.10 だけで落ちることがあるため(#33)。
-
-`pyproject.toml` の依存を変えたときや、依存ライブラリの新しい機能を使ったときは、下限の版でも流す。
-
-```bash
-uv venv --python 3.10 .venv/min
-uv pip install --python .venv/min/bin/python --resolution lowest-direct -e ".[dev]"
-.venv/min/bin/python -m pytest
-```
-
-### PR
-
-- `CHANGELOG.md` の Unreleased に追記する。利用者から見て何が変わるかを書く。
-- PR テンプレートの「確認したこと」には、**確かめていないことも書く**(例: 実物の Excel では未確認)。
-- 警告・例外・ログの文面に、セルの値を載せていないかを見直す。帳票の値は個人情報でありうる。行・列・フィールド名・
-  超過量で示す。
-
-## 2. 機能を足す
+## 機能を足す
 
 直す場所が複数のファイルに分かれていて、**一部を忘れても CI が緑のままになるものが多い。** 表の「忘れると」が
 起きないことを、自分でテストに書く。
@@ -167,7 +93,7 @@ uv pip install --python .venv/min/bin/python --resolution lowest-direct -e ".[de
    `core/check.py` の `ERROR_KINDS` に入れる。
 4. README の `strict` と `schemaxl check` の節に書く。
 
-## 3. レイアウトの不具合を直す
+## レイアウトの不具合を直す
 
 1. 問題の起きる最小の行で計画を作り、中身を見る。
 
@@ -202,24 +128,7 @@ uv pip install --python .venv/min/bin/python --resolution lowest-direct -e ".[de
 - 日本語の下端が欠ける → 行の高さの比を、Excel の標準の行(11pt の文字で 15pt)に合わせた(`d5f3fc3`)
 - 右端の列が別のページに出る → Excel の列幅の 1 単位は、画面より紙のほうが広い(`cd1f0ea`)
 
-## 4. 配置計画が変わったとき
-
-`tests/test_extreme.py` は、3 つの帳票の計画を `tests/snapshots/test_extreme/` と比べる。
-
-1. 失敗の表示にある差分を読む。**レイアウトを変えるつもりが無かったなら、不具合として直す。** 書き換えない。
-2. 意図した変更なら書き換え、差分をもう一度読んでからコミットする。
-
-   ```bash
-   pytest tests/test_extreme.py --update-snapshots
-   git diff tests/snapshots
-   ```
-
-3. PR に、何が変わったかを書く(例: `lines` が増えた、列幅が 2pt 広がった)。
-
-帳票を足すときは `PLANS` に足してから書き換える。消したときは JSON も手で消す(残っていると
-`test_every_snapshot_belongs_to_a_test` が落ちる)。
-
-## 5. 紙での見え方を確かめる
+## 紙での見え方を確かめる
 
 行の高さ・列幅・余白・改ページ・ヘッダ / フッタに関わる変更では、計画のページ数と、実際に描いたページ数を比べる。
 LibreOffice と poppler(`pdftoppm`)が要る。devShell には入っていない。
@@ -244,36 +153,7 @@ pdftoppm -r 80 -png "$out/report.pdf" "$out/page"
 - PDF backend に関わるなら、`PdfBackend` で直接書いた PDF も見る。
 - LibreOffice で合っていても、Excel で合うとは限らない。実物の Excel で見ていなければ、PR にそう書く。
 
-## 6. 依存を更新する
-
-### Dependabot の PR
-
-- **ruff / mypy**: 固定が `==X.Y.*` の形のままかを見る。範囲指定に緩められることがある(#32)。CI が落ちたら、
-  Dependabot のブランチに積まず、別の PR で更新と修正をまとめて行い、元の PR は閉じる(#33)。
-- **GitHub Actions**: CI が緑なら取り込む。`release.yml` だけで使う Action は CI では動かないので、変更点を読む。
-
-### 下限を上げる
-
-`pyproject.toml` の下限を上げるときは、理由をすぐ上のコメントに書き、CHANGELOG の Changed にも書く。下限の版での
-テストは [1. 共通の流れ](#pr-を出す前の検査) を参照。
-
-### `flake.lock`
-
-週 1 回の `update-flake-lock` ワークフローが PR を作る。secret の `FLAKE_UPDATE_TOKEN`(contents と pull-requests の
-書き込み権限)が要る。無いと `GITHUB_TOKEN` で動くので、リポジトリの設定によっては
-`GitHub Actions is not permitted to create or approve pull requests` で失敗し、PR ができても CI は起動しない。
-
-手で更新するなら次のとおり。
-
-```bash
-nix flake update
-nix develop --command bash -c 'ruff --version; mypy --version; pytest'
-```
-
-更新しても、nixpkgs の ruff / mypy が `pyproject.toml` の固定に追いつくとは限らない。devShell の mypy が落ちたら、
-コードを直す前に、venv の mypy でも落ちるかを見る。
-
-## 7. リリースする
+## リリースする
 
 **タグを push すると PyPI に公開される。** PyPI では、同じ版のファイルを削除しても上げ直せない。
 
@@ -317,19 +197,3 @@ nix develop --command bash -c 'ruff --version; mypy --version; pytest'
 | `build` ジョブが落ちた(タグと `__version__` の不一致など) | まだ公開されていない。タグを消し(`git push origin :vX.Y.Z` と `git tag -d vX.Y.Z`)、直してから付け直す |
 | `publish` ジョブが認証で落ちた | Trusted Publisher と environment の設定を直し、失敗したジョブだけを再実行する |
 | 公開した版に不具合があった | PyPI で yank し、直した次の版を出す |
-
-## 8. CI が落ちたとき
-
-| 落ちた場所 | 手元での再現 | よくある原因 |
-| --- | --- | --- |
-| Ruff | venv で `ruff check .` / `ruff format --check .` | devShell の ruff が CI と違う版 |
-| Mypy(3.10 だけ) | `mypy --python-version 3.10` | 3.11 以降の構文や型 |
-| Pytest(スナップショット) | `pytest tests/test_extreme.py` | [4 節](#4-配置計画が変わったとき) |
-| Coverage | `pytest --cov` の後、`coverage report --include='*/schemaxl/core/*'` | 足した分岐のテストが無い。閾値は下げない |
-| schemaxl check (examples) | `schemaxl check examples.allergy_report:AllergyReport` | 幅や行の高さの計算が変わり、example が紙に収まらない |
-| test (minimum dependencies) | [下限の版でのテスト](#pr-を出す前の検査) | 下限の版に無い機能を使った。または下限の版が入らない |
-| build & twine check | [7 節の手順 3](#手順) | README か `pyproject.toml` の書き方 |
-| nix flake check | `nix develop --command python --version` | `flake.nix` に足したパッケージ名が nixpkgs に無い |
-| 週次の実行だけ(コードは変えていない) | venv を作り直して `pytest` | 依存の新しい版。直すまでの間だけ上限を付けるなら、理由をコメントに書く |
-
-テストを skip したり、閾値を下げたりして緑にしない。

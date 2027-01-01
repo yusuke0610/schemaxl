@@ -603,7 +603,7 @@ pip install "schemaxl[pdf]"     # PDF を書き出す場合
 pip install -e ".[dev]"
 ```
 
-開発の手順(機能の追加・不具合の調査・依存の更新・リリース)は
+開発の手順(機能の追加・不具合の調査・印刷の確認・リリース)は
 [開発プレイブック](https://github.com/yusuke0610/schemaxl/blob/main/docs/playbook.md) にまとめている。
 
 ## Roadmap

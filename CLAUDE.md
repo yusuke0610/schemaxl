@@ -13,8 +13,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 まで進める。** これはリポジトリの持ち主からの常設の指示で、変更の依頼には PR の作成までが含まれる。質問や調査だけの
 依頼と、範囲を限った依頼(「計画だけ」「PR は不要」など)では、その範囲で止める。
 
-作業の種類ごとの手順(機能の追加で直す場所の一覧、レイアウトの不具合の切り分け、依存の更新、リリース、
-CI が落ちたときの対処)は [`docs/playbook.md`](docs/playbook.md) にある。**着手する前に、該当する節を読む。**
+機能の追加で直す場所の一覧、レイアウトの不具合の切り分け、紙での見え方の確認、リリースの手順は
+[`docs/playbook.md`](docs/playbook.md) にある。**着手する前に、該当する節を読む。**
 直す場所の一覧には、忘れても CI では見つからないものが多い。手順や直す場所が変わる変更では、この文書も直す。
 
 ## 開発コマンド
@@ -22,6 +22,10 @@ CI が落ちたときの対処)は [`docs/playbook.md`](docs/playbook.md) にあ
 Nix + direnv 前提の環境。`.envrc` で `use flake` しているため、`direnv allow` 済みなら
 devShell の Python(pydantic / openpyxl / fonttools / reportlab / pypdf / pytest / pytest-cov / mypy / ruff 入り)が自動で有効になる。
 direnv を使わない場合は `nix develop` に入るか、`pip install -e ".[dev]"` する。
+
+devShell の ruff / mypy は nixpkgs の版で、CI の版より古いことがある(CI で通るコードでも devShell の mypy だけが落ちる)。
+**PR 前の検査は、`.venv` に `pip install -e ".[dev]"` した環境で行う。** devShell には `schemaxl` コマンドが無いので、
+`python -m schemaxl` を使う。
 
 ```bash
 scripts/check.sh             # PR を出す前の検査をすべて流す(CI の test ジョブと同じ)
@@ -37,6 +41,11 @@ ruff check .                 # lint
 ruff format --check .        # フォーマット検証(CI と同じ)
 ruff format .                # フォーマット適用
 mypy                         # 型チェック(strict。packages=["schemaxl"] を対象)
+
+# 依存の下限の版でのテスト。pyproject.toml の依存を変えたときに流す
+uv venv --python 3.10 .venv/min
+uv pip install --python .venv/min/bin/python --resolution lowest-direct -e ".[dev]"
+.venv/min/bin/python -m pytest
 ```
 
 CI(`.github/workflows/ci.yml`)は Python 3.10 / 3.11 / 3.12 / 3.13 で
@@ -44,7 +53,8 @@ CI(`.github/workflows/ci.yml`)は Python 3.10 / 3.11 / 3.12 / 3.13 で
 (core 95% / backends 85%)の順に回し、別ジョブで sdist / wheel のビルドと `twine check`、
 `pyproject.toml` に書いた依存の下限の版でのテストを行う。
 `mypy` は `strict = true`、`ruff` は `line-length = 100`。これらを緑にすることがマージ条件。
-ruff / mypy はマイナーまで固定している(更新は Dependabot の PR 経由)。
+ruff / mypy はマイナーまで固定している(更新は Dependabot の PR 経由)。`flake.lock` を週 1 回更新するワークフローには
+secret の `FLAKE_UPDATE_TOKEN` が要る。無いと、今のリポジトリの設定では PR を作れずに失敗する。
 
 変更は `CHANGELOG.md` の Unreleased に追記する。リリースは `__version__` を上げて
 `v<version>` タグを push する(`.github/workflows/release.yml` がタグと `__version__` の
