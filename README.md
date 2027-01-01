@@ -572,6 +572,8 @@ schemaxl/
 │       └── testing/                # 帳票のテスト用の部品(極端な値の行・配置計画のスナップショット)
 ├── docs/
 │   └── playbook.md                 # 開発の手順
+├── scripts/
+│   └── check.sh                    # PR を出す前の検査(CI と同じ)
 ├── tests/
 │   ├── __init__.py
 │   ├── test_units.py               # 単位変換
