@@ -11,8 +11,9 @@ Claude Code に変更を頼むと(`/develop <やりたいこと、または Issu
 直す場所が複数のファイルに分かれていて、**一部を忘れても CI が緑のままになるものが多い。** 表の「忘れると」が
 起きないことを、自分でテストに書く。
 
-公開する名前を増やすときは、どの種類でも `src/schemaxl/__init__.py` の import と `__all__` の両方に足す
-(片方だけなら ruff が見つける)。README の「API スケッチ」と CHANGELOG も更新する。
+公開する名前を増やすときは、どの種類でも `src/schemaxl/__init__.py` の import と `__all__` の両方に足す。import だけなら
+ruff が見つけるが、**`__all__` だけだと CI は通り、`from schemaxl import *` が壊れる。** README の「API スケッチ」と
+CHANGELOG も更新する。
 
 ### `Layout` に項目を足す
 
@@ -35,17 +36,19 @@ Claude Code に変更を頼むと(`/develop <やりたいこと、または Issu
 
 | 場所 | すること | 忘れると |
 | --- | --- | --- |
-| `core/overflow.py` | `OverflowStrategy` を継承した `frozen` な dataclass と、`fit` の分岐 | `fit` が `TypeError` |
+| `core/overflow.py` | `OverflowStrategy` を継承した `frozen` な dataclass と、`fit` の分岐 | `fit` が `TypeError`。`Wrap` を継承していれば、黙って `Wrap` と同じ結果になる |
 | 継承元 | **複数行になる戦略は `Wrap` を継承する。** solver・`check`・`profile` は `isinstance(..., Wrap)` で複数行かを見分ける | 行の高さが 1 行ぶんになり、**警告なしで見切れる** |
 | `core/solver.py` の `_resolve_text` | 数値・日付に適用してよいかを決める(`fixed`)。切り詰めた数値は別の値に見える | 数値が壊れて見える |
+| 同上(複数行で切り詰める戦略) | `truncated` のとき値を 1 行目だけにしている(`result.lines[0]`)ので、表示する行をすべて値にする | xlsx で 2 行目以降が消える。**警告と行の高さは正しく、PDF にも出るので気づきにくい** |
 | `core/check.py` の `_most_lines` | 行数が最大になる文字列の作り方が `Wrap` と違うなら直す | `check` が最悪ケースを見逃す |
 | `core/profile.py` の `tallest` | 行が高くなる原因の列を選ぶ計算を合わせる | `profile` が別の列を原因として挙げる |
-| `core/docs.py` の `_overflow` | 説明の文を足す | 仕様書にクラス名がそのまま出る |
+| `core/docs.py` の `_overflow` | 説明の文を足す | 仕様書にクラス名がそのまま出る。`Wrap` を継承していれば「折り返す」とだけ出る |
 | `core/model.py` の `key_value_columns` | `KeyValue` で使えないなら拒否する | 想定していない配置になる |
 
 - `Wrap` を継承する戦略に専用の分岐を書くなら、`isinstance(..., Wrap)` の分岐より前に置く。
 - 内容が失われる戦略は `FitResult.truncated` を立てる。solver が `truncated` の警告を積む。
-- テストは `tests/test_overflow.py`(`fit` だけ)と `tests/test_solver.py`(行の高さと警告)に分けて書く。
+- テストは `tests/test_overflow.py`(`fit` だけ)と `tests/test_solver.py`(行の高さ・警告・セルの `value` と `lines`)に
+  分けて書く。xlsx は `value` を、PDF は `lines` を書くので、両方を確かめる。
 
 ### ブロックを足す
 
@@ -68,7 +71,9 @@ Claude Code に変更を頼むと(`/develop <やりたいこと、または Issu
    既定値は「これまでどおり」を意味する値にする。
 2. 長さは pt で持つ。Excel の単位や reportlab の型を持ち込まない。JSON にできる値だけを使う。
 3. `tests/test_testing.py` の `test_the_omitted_defaults_do_not_change` が落ちるので、期待値に足す。スナップショットは
-   既定値のままの項目を省くため、既定値の変化はこのテストだけが見張っている。
+   既定値のままの項目を省くため、今ある項目の既定値が変わっても、このテストでしか気づけないことがある。
+   `default_factory` を使う項目(`list` / `dict`)は省かれず、代わりに `tests/snapshots/` のテストが落ちる。利用者が
+   `plan_snapshot` で保存したスナップショットも同じように落ちるので、`None` などの値を既定にできるならそうする。
 4. `openpyxl_backend.py` と `pdf_backend.py` の両方に写す。片方で表せないなら、その理由を docstring に書く。
 5. 自作の `Backend` も対応しないと正しく出力できない項目なら、`backends/base.py` の docstring と CHANGELOG に書く。
 
@@ -88,9 +93,11 @@ Claude Code に変更を頼むと(`/develop <やりたいこと、または Issu
 
 1. `core/errors.py` に定数を足し、いつ出すかをコメントに書く。
 2. `render(strict=True)` で止めるかを決める。**何もしなければ止まる。** 利用者が選んだ結果か、印刷する環境しだいの
-   ものだけを `NON_BLOCKING_WARNING_KINDS` に入れる。
+   ものだけを `NON_BLOCKING_WARNING_KINDS` に入れる。入れた種別は `core/profile.py` の `Profile.ok` でも許すか、
+   `narrow_margin` のように `profile` では集めない。忘れると、`render` は止まらないのに `profile` は問題ありと答える。
 3. `schemaxl check` を失敗させるかを決める。**何もしなければ warning で、終了コードは 0。** 失敗させるなら
-   `core/check.py` の `ERROR_KINDS` に入れる。
+   `core/check.py` の `ERROR_KINDS` に入れる。`render` も出す種別なら、2 と揃える(README で、線引きは
+   `render(strict=True)` と同じだと約束している)。
 4. README の `strict` と `schemaxl check` の節に書く。
 
 ## レイアウトの不具合を直す
@@ -170,7 +177,8 @@ pdftoppm -r 80 -png "$out/report.pdf" "$out/page"
    - CHANGELOG の Unreleased の中身を `## [X.Y.Z] - YYYY-MM-DD` へ移し、空の Unreleased を残す。
    - README は PyPI のページにもなる。リンクは相対パスではなく絶対 URL にする。
 2. マージした後、main の CI が緑なのを確かめる。
-3. 配布物を、リポジトリの外の新しい環境で試す。
+3. 配布物を、リポジトリの外の新しい環境で試す。`-I` は、devShell が設定する `PYTHONPATH` を無視するため(付けないと、
+   入れた wheel ではなく手元の `src` を読む)。
 
    ```bash
    out=$(mktemp -d)
@@ -178,7 +186,7 @@ pdftoppm -r 80 -png "$out/report.pdf" "$out/page"
    "$out/build/bin/python" -m build --outdir "$out/dist"
    "$out/build/bin/twine" check --strict "$out"/dist/*
    python -m venv "$out/try" && "$out/try/bin/pip" install "$(ls "$out"/dist/*.whl)[fonts,pdf]"
-   cp examples/allergy_report.py "$out" && (cd "$out" && try/bin/python allergy_report.py && ls report.xlsx)
+   cp examples/allergy_report.py "$out" && (cd "$out" && try/bin/python -I allergy_report.py && ls report.xlsx)
    ```
 
 4. main の最新のコミットにタグを付けて push する。
@@ -188,7 +196,7 @@ pdftoppm -r 80 -png "$out/report.pdf" "$out/page"
    git tag vX.Y.Z && git push origin vX.Y.Z
    ```
 
-5. Actions の Release が成功したら、新しい venv で `pip install schemaxl==X.Y.Z` を試す。
+5. Actions の Release が成功したら、新しい venv で `pip install schemaxl==X.Y.Z` を試す(手順 3 と同じく `python -I` で動かす)。
 
 ### 失敗したとき
 

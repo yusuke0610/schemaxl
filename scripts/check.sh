@@ -10,6 +10,9 @@ if [ -z "${VIRTUAL_ENV:-}" ] && [ -x .venv/bin/python ]; then
   python=.venv/bin/python
 fi
 
+# venv の editable のインストール元が別のフォルダ(git worktree の元など)でも、このフォルダのコードを検査する。
+export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"
+
 step() {
   echo "==> $*"
   "$python" -m "$@" || { echo "失敗: $*" >&2; exit 1; }
