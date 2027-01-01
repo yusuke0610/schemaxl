@@ -98,7 +98,7 @@ CHANGELOG も更新する。
 3. `schemaxl check` を失敗させるかを決める。**何もしなければ warning で、終了コードは 0。** 失敗させるなら
    `core/check.py` の `ERROR_KINDS` に入れる。`render` も出す種別なら、2 と揃える(README で、線引きは
    `render(strict=True)` と同じだと約束している)。
-4. README の `strict` と `schemaxl check` の節に書く。
+4. README の `strict`・`schemaxl check`・`schemaxl.profile` の節に書く(`profile` が集めない種別なら、最後の節は不要)。
 
 ## レイアウトの不具合を直す
 

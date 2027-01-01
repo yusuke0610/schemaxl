@@ -90,11 +90,10 @@ argument-hint: "[やりたいこと、または Issue の番号]"
    移す。作業メモは残らないので、PR だけで分かるようにする。
 3. 「確認したこと」には、実際に行って結果を見たものだけにチェックを付ける。確かめていないことと、満たしていない
    完了条件もここに書く。
-4. `gh pr create` が使えない環境(GraphQL が通らないクラウドのセッションなど)では、次で作る。`-X POST` が無いと、
-   PR の一覧が返るだけになる。
+4. `gh pr create` が使えない環境(GraphQL が通らないクラウドのセッションなど)では、次で作る。
 
    ```bash
-   gh api -X POST repos/<owner>/<repo>/pulls -f base=main -f head=<ブランチ> -f title=<題> -F body=@<本文のファイル>
+   gh api -X POST repos/<owner>/<repo>/pulls -f base=main -f head="<ブランチ>" -f title="<題>" -F body=@"<本文のファイル>"
    ```
 
 5. CI が落ちたら、ログを読んで直す。テストを skip したり、閾値を下げたりして緑にしない。
