@@ -31,3 +31,6 @@ result-*
 
 # 生成された帳票
 *.xlsx
+
+# Claude Code の作業メモ
+.claude/work/
