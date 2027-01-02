@@ -11,9 +11,8 @@ Claude Code に変更を頼むと(`/develop <やりたいこと、または Issu
 直す場所が複数のファイルに分かれていて、**一部を忘れても CI が緑のままになるものが多い。** 表の「忘れると」が
 起きないことを、自分でテストに書く。
 
-公開する名前を増やすときは、どの種類でも `src/schemaxl/__init__.py` の import と `__all__` の両方に足す。import だけなら
-ruff が見つけるが、**`__all__` だけだと CI は通り、`from schemaxl import *` が壊れる。** README の「API スケッチ」と
-CHANGELOG も更新する。
+公開する名前を増やすときは、どの種類でも `src/schemaxl/__init__.py` の import と `__all__` の両方に足す(片方だけなら
+`tests/test_public_api.py` が落ちる)。README の「API スケッチ」と CHANGELOG も更新する。こちらは忘れても CI では見つからない。
 
 ### `Layout` に項目を足す
 
