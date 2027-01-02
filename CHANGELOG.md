@@ -14,6 +14,7 @@
 - Claude Code 用の `develop` スキルと `change-reviewer` エージェント。変更の依頼を、仕様整理・計画・実装・レビュー・PR の順に
   進める
 - PR を出す前の検査をまとめた `scripts/check.sh`
+- 公開する名前の import と `__all__` の食い違いを見つけるテスト
 
 ## [0.1.0]
 
